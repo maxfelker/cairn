@@ -116,7 +116,7 @@ Cairn requires human approval before merging pull requests or publishing release
 | Uninstall | `/plugin uninstall cairn@cairn` |
 | Remove marketplace | `/plugin marketplace remove cairn` |
 
-For team installations, commit `.claude/settings.json` to your repository. Restart Claude Code after updating Cairn.
+Run the team install command in a shell in your repository, not in Claude Code. Then commit `.claude/settings.json`. Restart Claude Code after you update Cairn.
 
 Your engineering context remains in GitHub even if you uninstall Cairn.
 
