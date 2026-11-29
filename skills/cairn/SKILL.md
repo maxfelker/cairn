@@ -848,11 +848,15 @@ These rules have no exceptions:
      change, and each task is one or more commits on its branch.
    - A task or bug with no parent: the unit is that item.
    - When the user asked for only part of the unit, such as one task of a
-     feature, the change is **partial**. Choose a short name for it in
-     lowercase words joined by hyphens.
-2. **Start or resume.** Run `start-change --for <unit>`. For a partial
-   change, add `--partial <name>`, so that the unit stays open when the
-   change merges. Tell the user the branch.
+     feature, the change is **partial**.
+2. **Start or resume.** Choose a short name for the work: two to four
+   lowercase words joined by hyphens, such as `epic-comment-only`. Run
+   `start-change --for <unit> --name <short-name>`. The branch is
+   `<kind>-<unit>/<short-name>`. For a partial change, add `--partial`, so
+   that the unit stays open when the change merges. When the unit already
+   has a branch, the command uses it and keeps its name. Tell the user the
+   branch.
+   - `NAME_NEEDED`: run the command again with `--name`.
    - `DIRTY_TREE`: stop. Show the user their uncommitted changes, and ask
      what they want to do with them. Do not offer to stash or move them
      yourself. Continue only after the user has dealt with them.

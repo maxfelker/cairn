@@ -43,7 +43,7 @@ Run each one as `node "${CLAUDE_SKILL_DIR}/providers/github.js" <command>`.
 | `list-items --kind <kind>` | `gh api` issues by type or label | |
 | `order-children --parent <n> --ids <n,n>` | `gh api` sub-issue reprioritize | Moves only what is out of place |
 | `save-item --kind <kind> --file - [--parent <n> \| --id <n>]` | `gh api` create or update, and sub-issue link | |
-| `start-change --for <n> [--partial <name>]` | `gh issue develop`, `git fetch`, `git checkout` | The linked branch gets GitHub's own name. A partial branch is `<n>-<name>` |
+| `start-change --for <n> [--name <short-name>] [--partial]` | `gh issue develop --name`, `git fetch`, `git checkout` | A new branch is `<kind>-<n>/<short-name>`, linked or partial. Branches with the old names, `<n>-<title>` and `<n>-<name>`, are still found |
 | `push-change` | `git ls-remote`, `git push -u origin HEAD` | No force flag, ever |
 | `save-change --for <n> --file - [--partial [--closes <n,n>]]` | `gh pr list`, `gh pr create` or `gh pr edit`, `gh pr view` | Ends the description with `Closes #n` lines, or `Part of #n.` |
 | `get-change --id <n>` | `gh pr view --json`, GraphQL review threads and pending review, `gh api` compare with `main` | `decision`, `mergeable`, and `mergeState` are GitHub's values in lowercase, such as `changes_requested` and `behind` |
