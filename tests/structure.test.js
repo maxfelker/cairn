@@ -246,9 +246,13 @@ const { checkFeature } = require('../skills/cairn/structure.js');
 
 const FEATURE = `# A player can move the camera with WASD
 
-A player pans the camera across the map by holding W, A, S, or D.
+## Understanding the problem
 
-## Expected behavior
+A player cannot see the whole map at once, so parts of their settlement stay out of view.
+
+## What success looks like
+
+A player pans the camera across the map by holding W, A, S, or D.
 
 - Holding W moves the view north; releasing it stops.
 - The camera never leaves the map bounds.
@@ -322,16 +326,28 @@ test('feature: "and" between personas is one capability, not two', () => {
   assert.equal(checkFeature(text).ok, true);
 });
 
-test('feature: the body opens with prose before any heading', () => {
-  assert.match(featureProblems(FEATURE.replace('A player pans the camera across the map by holding W, A, S, or D.\n', '')), /Start the body with plain prose/);
-  assert.match(featureProblems(FEATURE.replace('A player pans the camera across the map by holding W, A, S, or D.', '- just a list')), /Start the body with plain prose/);
+test('feature: a feature written in the earlier layout still passes', () => {
+  const legacy = FEATURE
+    .replace(/## Understanding the problem\n\n.*\n\n## What success looks like\n\n/, 'A player pans the camera across the map.\n\n## Expected behavior\n\n');
+  assert.equal(checkFeature(legacy).ok, true);
+  assert.match(featureProblems(legacy.replace('A player pans the camera across the map.\n', '')), /Missing the "Understanding the problem" section/);
 });
 
-test('feature: expected behavior and acceptance criteria are required', () => {
-  assert.match(featureProblems(FEATURE.replace('## Expected behavior', '## Notes')), /Missing the "Expected behavior" section/);
-  assert.match(featureProblems(FEATURE.replace(/## Expected behavior\n\n- Holding.*\n- The camera.*\n/, '## Expected behavior\n\n')), /"Expected behavior" section is empty/);
+test('feature: the title names one capability, without a conjunction', () => {
+  for (const word of ['but', 'nor', '&']) {
+    const text = FEATURE.replace('A player can move the camera with WASD', `A player can move the camera ${word} zoom`);
+    assert.match(featureProblems(text), /more than one capability/, word);
+  }
+});
+
+test('feature: the problem, success, and criteria are required, in order', () => {
+  assert.match(featureProblems(FEATURE.replace('## Understanding the problem', '## Notes')), /Missing the "Understanding the problem" section/);
+  assert.match(featureProblems(FEATURE.replace('## What success looks like', '## Notes')), /Missing the "What success looks like" section/);
+  assert.match(featureProblems(FEATURE.replace(/(## Understanding the problem\n\n).*\n/, '$1')), /"Understanding the problem" section is empty/);
   assert.match(featureProblems(FEATURE.replace(/## Acceptance Criteria[\s\S]*$/, '')), /Missing the "Acceptance Criteria" section/);
   assert.match(featureProblems(FEATURE.replace(/## Acceptance Criteria\n[\s\S]*$/, '## Acceptance Criteria\n\nLater.\n')), /has no items/);
+  const swapped = FEATURE.replace(/(## Understanding the problem\n[\s\S]*?)(## What success looks like\n[\s\S]*?)(?=## Acceptance Criteria)/, '$2$1');
+  assert.match(featureProblems(swapped), /Put the sections in this order/);
   // Unlike an epic, a feature may have sections after its criteria, such as Tasks.
   assert.equal(checkFeature(`${FEATURE}\n## Tasks\n\n1. #14\n`).ok, true);
 });

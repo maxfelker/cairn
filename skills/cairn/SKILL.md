@@ -327,11 +327,17 @@ whoever experiences it.
    names them. Cairn cannot close items yet, so ask the user to close the
    original. Then ask which new epic to break down.
 2. **Plan the features.**
+   - **Each feature is complete, end to end.** When its tasks are done, its
+     change can merge, and the persona can use something they could not
+     before. A feature may cover several of the epic's criteria when only
+     together do they make something usable. "A sales associate can add
+     products to a sale" is not usable until the sale can be paid for, so
+     it belongs inside "A sales associate can ring up an in-person sale".
    - **One capability per feature.** The title reads
      `A <persona> can <do or perceive one specific thing>`, including the
      input or trigger when it is part of the capability ("A player can move
-     the camera with WASD"). If a title needs an "and" or an "or", or names
-     a system instead of an action, split it.
+     the camera with WASD"). If a title needs an "and", a "but", or an
+     "or", or names a system instead of an action, split it.
    - **A persona is someone or something that directly experiences the
      capability:** a customer, a player, an enemy AI, or a surface they
      perceive. Take personas from the epic's persona section. Developers
@@ -351,11 +357,18 @@ whoever experiences it.
      (setup, plumbing, base components) is not a feature. Order the
      features, then put that work as the earliest tasks of the first
      feature that needs it.
-3. **Draft each feature**: `# <title>`; a short prose paragraph restating
-   the capability in plain language; `## Expected behavior`, describing
-   what the persona sees when it works; and `## Acceptance Criteria`, a
-   numbered list of the tasks needed to deliver it, with any substrate
-   tasks first.
+3. **Draft each feature** in the same shape as an epic, without the
+   persona and out-of-scope sections:
+   - `# <title>`: the capability.
+   - `## Understanding the problem`: what goes wrong for the persona today
+     without this capability, in plain human terms.
+   - `## What success looks like`: what the persona sees when it works. Use
+     a short paragraph, with bullets when there is more than one part. Spell
+     out the epic's criteria this feature delivers, in words, because the
+     epic's list becomes references to features.
+   - `## Acceptance Criteria`: a numbered list of the tasks needed to
+     deliver it, with any substrate tasks first. The last task leaves the
+     capability working end to end.
    Pipe each draft to `structure.js feature - --for "<persona names>"`,
    using the names in the epic's persona section, and fix every problem.
 4. **Save each feature.** Pipe it to
