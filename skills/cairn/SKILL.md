@@ -154,6 +154,10 @@ Not this, which hides the result and reads like a form:
   every problem, then post it with `comment --on <id> --file -`. The
   adapter adds Cairn's marker. The check finds a missing kind, a labeled
   line, and a long sentence. The rest of this section is yours to follow.
+- **Add, never rewrite.** Do not edit a comment after it is posted, or
+  change what it said. Post a new comment instead, so the history reads in
+  order. Only a keyed status comment (see each workflow) is replaced on a
+  re-run.
 - **Do not post progress.** There is no progress comment. Commits, the
   change, and closed items show the work as it happens. Cairn reports
   progress once for each feature, in the feature-completed summary.
@@ -400,7 +404,8 @@ anyone can read and that later steps build on.
    or `current`, and gives the `covers` line for the current features. When
    updating, start from the existing comment it returns. Read its
    `replies` too: comments posted after the architecture, often answers to
-   its open questions. Fold every answer into the update.
+   its open questions. When the architecture must be rewritten for new or
+   renamed features, carry every answer into its decisions.
 3. **Read the code.** Look at the parts of the repository the features
    touch: what exists to reuse, where new code belongs, and what several
    features would otherwise build twice.
@@ -415,8 +420,8 @@ anyone can read and that later steps build on.
    - `## Trade-offs`: what was considered and given up.
    - `## Open questions`: anything unclear, as a numbered list, or
      "None". Number them so an answer can name its question. When features
-     conflict, ask the user instead of choosing silently. An answered
-     question becomes a decision, and leaves this list.
+     conflict, ask the user instead of choosing silently. Answers come in
+     later comments on the epic, never by editing this one.
 
    Refer to items in the provider's short form. Paste the `covers` line
    from step 2, unchanged, as the last line. Pipe the draft to
@@ -429,14 +434,13 @@ anyone can read and that later steps build on.
    at a time). Give your recommended answer as the first option, marked
    "(Recommended)", and one or two real alternatives. The tool adds a
    write-in option. The user can also skip a question and answer later on
-   the epic. Then:
-   - Post the answers on the epic as one `**Decision:**` comment. Its
-     first line says the open questions are answered. List each answer
-     with its question's number, in the user's words. Check it with
-     `structure.js comment -` first.
-   - Update the architecture: move each answered question into
-     `## Decisions`, renumber what is still open, and post it again with
-     the same key.
+   the epic. Then post the answers on the epic as a new `**Decision:**`
+   comment, without a key. Its first line says which open questions are
+   answered. List each one by its number, with the question in a few words
+   and the answer in the user's words. Say which questions are still open.
+   Check it with `structure.js comment -` first. Do not edit the
+   architecture comment: the answers comment is the record, and later
+   steps read the two together.
 7. **Reply briefly** with the link, the build order in one line, and any
    questions still open. Say that the user can answer them in a comment on
    the epic. Suggest breaking the first feature in the build order into
@@ -460,10 +464,10 @@ capability: concrete engineering steps a person or an agent can pick up.
      assigns to this feature, and do not repeat foundation an earlier
      feature in the build order owns. Depend on that work instead.
    - **Answers come first.** A reply that answers an open question, from
-     the terminal or written on the epic, overrides the architecture. If
-     the architecture does not reflect an answer yet, update it first, as
-     in "Record an epic's architecture". Then name the answer in the task
-     it shapes, under `## Implementation guidance`.
+     the terminal or written on the epic, overrides the architecture. Do
+     not edit the architecture to match. Name the answer, with a link to
+     its comment, in the task it shapes, under `## Implementation
+     guidance`.
    - If an open question this feature depends on is still unanswered, ask
      it before planning, as in "Record an epic's architecture".
 
