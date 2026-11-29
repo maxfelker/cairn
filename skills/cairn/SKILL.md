@@ -470,8 +470,7 @@ capability: concrete engineering steps a person or an agent can pick up.
    - **Answers come first.** A reply that answers an open question, from
      the terminal or written on the epic, overrides the architecture. Do
      not edit the architecture to match. Name the answer, with a link to
-     its comment, in the task it shapes, under `## Implementation
-     guidance`.
+     its comment, in the task it shapes, under `## Technical notes`.
    - If an open question this feature depends on is still unanswered, ask
      it before planning, as in "Record an epic's architecture".
 
@@ -488,11 +487,17 @@ capability: concrete engineering steps a person or an agent can pick up.
    need. Order them so that prerequisites come before the steps that depend
    on them. Keep them simple and useful: reuse what already exists, prefer
    native platform features, and take the shortest change that works.
-5. **Draft each task**: `# <action>` (start with a verb: "Add …",
-   "Move …"); a short prose paragraph on what the step does and why;
-   `## Implementation guidance`, with enough to start; `## Validation`, on
-   how to check the work; and `## Done when`, with checklist items. Pipe
-   each draft to `structure.js task -`, and fix every problem.
+5. **Draft each task** for the developers and agents who will build it.
+   A task says what is being built. It has no acceptance criteria and no
+   success section: the feature already says what success looks like.
+   - `# <action>`: start with a verb, such as "Add …" or "Move …".
+   - A short prose paragraph describing what will be implemented and why.
+   - `## Technical notes`: what a developer or agent needs to build it.
+     Name files, modules, interfaces, data shapes, commands, and the
+     architecture decisions and answers it follows, with links. Say what
+     it depends on and how to check it with the project's own tests.
+
+   Pipe each draft to `structure.js task -`, and fix every problem.
 6. **Save each task** in order, piping it to
    `save-item --kind task --parent <feature> --file -`.
 7. **Set the order.** Run `order-children --parent <feature> --ids <ids>`
@@ -591,11 +596,12 @@ gives one clear verdict, posts it on the change so everyone reads the same
 answer, and merges only after the developer says yes.
 
 1. **Find the change** as **Address feedback** step 1 says, and read each
-   item it closes with `get-item`. For a feature, read its tasks too: their
-   **Done when** items are the feature's criteria.
-2. **Check each criterion.** For each checklist item in the **Done when**
-   or **Acceptance criteria** of every closing item, decide whether the
-   change meets it. Read the diff (`git diff origin/main...<branch>`) and
+   item it closes with `get-item`. For a feature, its **What success looks
+   like** is the criteria, and each task says what must be built. An older
+   task's **Done when** items count as criteria too.
+2. **Check each criterion.** For each point in a closing feature's **What
+   success looks like**, each task's description, and any **Done when** or
+   **Acceptance criteria** item, decide whether the change meets it. Read the diff (`git diff origin/main...<branch>`) and
    the commits. Give evidence for each: a commit, a test, a file, or a
    check. Say "not met" when you cannot find evidence. Do not assume.
 3. **Check the rest.** From `get-change`:
@@ -860,8 +866,8 @@ These rules have no exceptions:
    finished feature through its change. Stop early only when you are
    blocked, or need a decision or approval that is the developer's. For
    each one:
-   - Read it with `get-item`, and build what it asks for. Follow its
-     implementation guidance and its validation.
+   - Read it with `get-item`, and build what it describes. Follow its
+     technical notes, and check the work the way they say.
    - Run the project's own checks, and fix what fails.
    - Make each task one commit: the task is the commit boundary, so a
      reviewer can read the change task by task. Split a task into more
