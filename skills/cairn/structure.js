@@ -132,7 +132,7 @@ function personaTable(section) {
   if (people.some((r) => r.length !== 2 || !r[0] || !r[1])) {
     return { problem: 'Each row of the "Personas" table needs a persona and its jobs to be done.' };
   }
-  return { names: people.map((r) => r[0]).join(', ') };
+  return { names: people.map((r) => r[0]).join(', '), count: people.length };
 }
 
 // Items of a list, numbered or bulleted, with or without a checkbox.
@@ -149,6 +149,11 @@ const NUMBERED_CRITERIA = '"Acceptance Criteria" must be a numbered list. Write 
 function bulleted(section) {
   return section.lines.some((l) => /^\s*[-*]\s+\S/.test(l));
 }
+
+// An epic is easiest to plan, build, and finish when it serves one persona
+// with a handful of capabilities. More than that is worth splitting, but only
+// the user can decide, so these warn.
+const MAX_EPIC_CRITERIA = 8;
 
 const FEATURE_SECTIONS = [
   { key: 'behavior', label: 'Expected behavior', names: ['expected behavior', 'expected behaviour', 'behavior', 'behaviour'] },
@@ -276,11 +281,19 @@ function checkEpic(text) {
     } else if (bulleted(criteria)) {
       problems.push(NUMBERED_CRITERIA);
     }
+    if (items.length > MAX_EPIC_CRITERIA) {
+      warnings.push(`The epic has ${items.length} acceptance criteria. More than ${MAX_EPIC_CRITERIA} usually means it should be split, such as into one epic per persona. Ask the user before splitting it.`);
+    }
     let audience = found.who ? found.who.lines.join('\n') : '';
     if (found.who && found.who.name === 'personas' && audience.trim()) {
       const table = personaTable(found.who);
       if (table.problem) problems.push(table.problem);
-      else audience = table.names;
+      else {
+        audience = table.names;
+        if (table.count > 1) {
+          warnings.push(`The epic covers ${table.count} personas (${table.names}). Recommend one epic per persona, and ask the user before splitting it.`);
+        }
+      }
     }
     for (const item of items) {
       const problem = criterionProblem(item);

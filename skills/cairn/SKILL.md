@@ -259,11 +259,13 @@ epic").
    - `## Personas`: a table with the columns `Persona` and `Jobs to be done`,
      with one row per persona. List each persona's jobs as short verb
      phrases, such as "Complete in-person sales, process eligible returns".
+     Aim for one persona per epic.
    - `## In scope`, then `## Out of scope`.
    - `## What success looks like`.
    - `## Acceptance Criteria`: always last. List the feature-level
      capabilities that must exist for the epic to be complete, as a
      numbered list: `1. A <persona> can <do or perceive something>`.
+     Aim for eight or fewer.
 
    A persona is someone or something that experiences the capability: a
    customer, a player, a reviewer, an enemy AI. Each criterion is something
@@ -276,11 +278,20 @@ epic").
    before drafting.
 3. **Check the structure.** Pipe the draft to `structure.js epic -`. Fix
    every problem it lists, then check again until it returns `ok`.
-4. **Save it.** Pipe the same draft to the provider's
+4. **Offer to split a broad epic.** If the check warns that the epic covers
+   more than one persona or has more than eight criteria, ask the user
+   before you save anything. Use your question tool when you have one (in
+   Claude Code, `AskUserQuestion`). Make "One epic per persona" the first,
+   recommended option, and list each proposed epic with its number of
+   criteria. Make "Keep one epic" the other option. Never split without
+   asking. On a split, draft one epic per persona. Each has a one-row
+   Personas table and that persona's criteria. Rewrite the shared why,
+   scope, and success for that persona. Check each draft again.
+5. **Save it.** Pipe each draft to the provider's
    `save-item --kind epic --file -`. This checks access, creates the epic
    (or updates the open one with the same title), and makes sure the kind
    exists in the provider.
-5. **Reply briefly.** Give the link, whether the epic was created or
+6. **Reply briefly.** Give each link, whether the epic was created or
    updated, and its acceptance criteria in one line each. Suggest breaking
    it into features as the next step.
 
@@ -295,6 +306,12 @@ whoever experiences it.
    into account (comments often carry clarifications). Note its existing
    children. A capability already covered by an open child keeps that
    child's exact title, so saving updates it instead of duplicating it.
+   Check the epic with `structure.js epic -`. If it warns about more than
+   one persona or more than eight criteria, and the epic has no features
+   yet, offer the split first, as in "Plan an idea". On a split, save the
+   new epics, then post a `**Decision:**` comment on the original that
+   names them. Cairn cannot close items yet, so ask the user to close the
+   original. Then ask which new epic to break down.
 2. **Plan the features.**
    - **One capability per feature.** The title reads
      `A <persona> can <do or perceive one specific thing>`, including the

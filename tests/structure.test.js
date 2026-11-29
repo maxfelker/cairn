@@ -291,6 +291,27 @@ test('acceptance criteria are a numbered list, not a checklist', () => {
   assert.equal(checkEpic(GOOD.replace('1. A player can see', '2) A player can see')).ok, true, '"2)" is numbered too');
 });
 
+test('an epic for more than one persona recommends a split, without blocking', () => {
+  const two = GOOD.replace(
+    '| Players who manage more than one settlement. |',
+    '| Raiders | Intercept caravans |\n| Players who manage more than one settlement. |',
+  );
+  const result = checkEpic(two);
+  assert.equal(result.ok, true);
+  assert.match(result.warnings.join('\n'), /covers 2 personas \(Raiders, Players who manage more than one settlement\.\)\. Recommend one epic per persona/);
+  assert.equal(checkEpic(GOOD).warnings, undefined, 'one persona needs no split');
+});
+
+test('an epic with many criteria recommends a split, without blocking', () => {
+  const many = Array.from({ length: 9 }, (_, i) => `${i + 1}. A player can do thing ${i + 1}`).join('\n');
+  const text = GOOD.replace(/## Acceptance Criteria\n[\s\S]*$/, `## Acceptance Criteria\n\n${many}\n`);
+  const result = checkEpic(text);
+  assert.equal(result.ok, true);
+  assert.match(result.warnings.join('\n'), /has 9 acceptance criteria\. More than 8/);
+  const eight = text.replace(/\n9\. .*\n$/, '\n');
+  assert.equal(checkEpic(eight).warnings, undefined);
+});
+
 // Epics after decomposition
 
 test('epic: acceptance criteria may be references to child items', () => {
