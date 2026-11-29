@@ -8,6 +8,7 @@
 //     exit 0  {"ok": true, "status": "missing"|"stale"|"current", "reason",
 //              "features", "uncovered", "renamed", "covers", "comment",
 //              "replies"}
+//     The newest architecture comment is the current version.
 //     "replies" are the comments posted on the epic after the architecture,
 //     oldest first. They often answer its open questions, from the terminal
 //     (posted by Cairn) or written on the epic by a person.
@@ -76,7 +77,8 @@ function status({ comments = [], children = [] }) {
   const features = open.map((c) => ({ id: c.id, title: c.title }));
   const covers = coversLine(features);
   const ref = (f) => `#${f.id} "${f.title}"`;
-  const found = comments.find((c) => lines(c.body).some((l) => l.trim() === MARKER));
+  // The newest version is the architecture. Earlier versions stay as history.
+  const found = comments.filter((c) => lines(c.body).some((l) => l.trim() === MARKER)).pop();
   const base = { ok: true, features, covers };
 
   if (!found) {

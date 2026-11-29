@@ -156,8 +156,10 @@ Not this, which hides the result and reads like a form:
   line, and a long sentence. The rest of this section is yours to follow.
 - **Add, never rewrite.** Do not edit a comment after it is posted, or
   change what it said. Post a new comment instead, so the history reads in
-  order. Only a keyed status comment (see each workflow) is replaced on a
-  re-run.
+  order. Teammates and other agents reply to what a comment said, and
+  their replies must keep making sense. A keyed comment follows the same
+  rule: re-running it posts a new version that links to the one it
+  replaces, and identical text posts nothing.
 - **Do not post progress.** There is no progress comment. Commits, the
   change, and closed items show the work as it happens. Cairn reports
   progress once for each feature, in the feature-completed summary.
@@ -427,8 +429,10 @@ anyone can read and that later steps build on.
    from step 2, unchanged, as the last line. Pipe the draft to
    `architecture.js check -`, and fix every problem.
 5. **Post it.** Pipe the draft to
-   `comment --on <epic> --key architecture --file -`. The key makes a
-   re-run update the same comment instead of adding a second.
+   `comment --on <epic> --key architecture --file -`. A re-run with new
+   text posts a new version that links to the one it replaces. The newest
+   version is the architecture. When it replaces one, open it with a
+   sentence on what changed and why.
 6. **Ask the open questions.** Ask each one with your question tool when
    you have one (in Claude Code, `AskUserQuestion`, up to four questions
    at a time). Give your recommended answer as the first option, marked
@@ -608,10 +612,12 @@ answer, and merges only after the developer says yes.
 4. **Give the verdict.** The change is ready when every criterion is met
    and nothing in step 3 blocks it. Otherwise list exactly what remains,
    one line each, with what would fix it.
-5. **Post it on the change.** Pipe the summary to
-   `comment --on <change> --key readiness --file -`. The key makes a
-   re-run update the same comment instead of adding another. Use this
-   shape:
+5. **Post it on the change, when the verdict changed.** Find the latest
+   readiness comment in the change's `comments`. If its first line is the
+   same as the new verdict's first line, do not post: tell the user the
+   verdict instead. Otherwise pipe the summary to
+   `comment --on <change> --key readiness --file -`, which adds a new
+   version linked to the earlier one. Use this shape:
 
    ```
    **Ready to merge.** <or> **Not ready to merge:** <how many> things remain.
@@ -658,7 +664,7 @@ then reads as a running record of shipped capabilities.
    is not complete, list what is still open, and stop without commenting.
 3. **Post the summary on the parent.** Pipe it to
    `comment --on <parent> --key feature-complete-<feature id> --file -`. The
-   key makes a re-run update the same comment instead of adding a second.
+   key keeps a re-run with the same text from posting twice.
    Keep it simple and small, in exactly this shape:
 
    ```

@@ -475,19 +475,24 @@ test('comment: a new comment ends with the Cairn marker', () => {
   assert.equal(gh.state().issues[0].comments[0].body, 'Hello.\n\n<!-- cairn -->');
 });
 
-test('comment: the same key updates instead of duplicating, and a new key adds', () => {
+test('comment: a keyed re-run adds a new version, never an edit', () => {
   const gh = fakeGitHub({ issues: [{ number: 1, title: 'Epic', labels: ['epic'] }] });
-  gh.run('comment', '--on', '1', '--key', 'feature-complete-2', '--file', gh.draft('a.md', 'v1'));
+  const first = gh.run('comment', '--on', '1', '--key', 'feature-complete-2', '--file', gh.draft('a.md', 'v1')).json;
+  assert.equal(first.replaces, null);
   const again = gh.run('comment', '--on', '1', '--key', 'feature-complete-2', '--file', gh.draft('b.md', 'v2')).json;
-  assert.equal(again.created, false);
+  assert.equal(again.created, true);
   assert.equal(again.changed, true);
+  assert.deepEqual(again.replaces, first.comment);
   const same = gh.run('comment', '--on', '1', '--key', 'feature-complete-2', '--file', gh.draft('c.md', 'v2')).json;
-  assert.equal(same.changed, false, 'identical text makes no change');
+  assert.equal(same.changed, false, 'identical text posts nothing');
+  assert.deepEqual(same.comment, again.comment);
   gh.run('comment', '--on', '1', '--key', 'feature-complete-3', '--file', gh.draft('d.md', 'other'));
   assert.deepEqual(gh.state().issues[0].comments.map((c) => c.body), [
-    'v2\n\n<!-- cairn key=feature-complete-2 -->',
+    'v1\n\n<!-- cairn key=feature-complete-2 -->',
+    `v2\n\n_Replaces an [earlier version](${first.comment.url})._\n\n<!-- cairn key=feature-complete-2 -->`,
     'other\n\n<!-- cairn key=feature-complete-3 -->',
   ]);
+  assert.ok(gh.state().calls.every((c) => !c.includes('PATCH')), 'no comment is ever edited');
 });
 
 test('comment: a human comment that quotes the marker inline is never edited', () => {
@@ -622,8 +627,10 @@ test('architecture: a keyed comment posted on the epic reads back as current, an
   assert.equal(status(epic()).status, 'current');
 
   const again = gh.run('comment', '--on', '1', '--key', 'architecture', '--file', gh.draft('arch.md', draft.replace('One rig.', 'One rig, shared.')));
-  assert.equal(again.json.created, false, 're-running updates the same comment');
-  assert.equal(gh.state().issues[0].comments.length, 1);
+  assert.equal(again.json.created, true, 're-running adds a new version');
+  assert.equal(gh.state().issues[0].comments.length, 2, 'the first version stays');
+  assert.match(status(epic()).comment.body, /One rig, shared\./, 'the newest version is the architecture');
+  assert.deepEqual(status(epic()).replies, [], 'nothing was posted after the newest version');
 
   const s = gh.state();
   s.issues.push({ number: 4, id: 9004, title: 'A player can save the map', body: '', state: 'OPEN', labels: [], type: 'Feature', parent: 1, comments: [] });
