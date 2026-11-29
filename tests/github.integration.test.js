@@ -86,6 +86,34 @@ test('save-item: saving the same title again updates instead of duplicating', ()
   assert.match(issues[0].body, /Revised\./);
 });
 
+test('save-item: --id renames that item instead of creating one', () => {
+  const gh = fakeGitHub();
+  gh.run('save-item', '--kind', 'epic', '--file', gh.draft('v1.md', EPIC));
+  const renamed = EPIC.replace('# Players can trade between settlements', '# Players can rescue a starving settlement');
+  const { status, json } = gh.run('save-item', '--kind', 'epic', '--id', '1', '--file', gh.draft('v2.md', renamed));
+  assert.equal(status, 0);
+  assert.equal(json.created, false);
+  assert.deepEqual(json.item, { id: '1', url: 'https://github.com/octo/repo/issues/1', title: 'Players can rescue a starving settlement' });
+  assert.equal(gh.state().issues.length, 1, 'no new item');
+  assert.equal(gh.state().issues[0].title, 'Players can rescue a starving settlement');
+});
+
+test('save-item: --id only updates an open item of that kind', () => {
+  const issue = (number, labels, state = 'OPEN') => ({ number, title: `Item ${number}`, body: 'old', labels, state, url: `https://github.com/octo/repo/issues/${number}` });
+  const gh = fakeGitHub({
+    labels: [{ name: 'epic' }, { name: 'feature' }],
+    issues: [issue(2, ['epic'], 'CLOSED'), issue(3, ['feature'])],
+  });
+  for (const id of ['2', '3', '99']) {
+    const { json } = gh.run('save-item', '--kind', 'epic', '--id', id, '--file', gh.draft(`e${id}.md`, EPIC));
+    assert.equal(json.code, 'TARGET_UNAVAILABLE', id);
+  }
+  assert.ok(gh.state().issues.every((i) => i.body === 'old'), 'nothing was edited');
+  assert.equal(gh.state().issues.length, 2, 'nothing was created');
+  assert.equal(gh.run('save-item', '--kind', 'epic', '--id', '3', '--parent', '1', '--file', 'x.md').status, 2, '--id and --parent do not mix');
+  assert.equal(gh.run('save-item', '--kind', 'epic', '--id', 'x', '--file', 'x.md').status, 2);
+});
+
 test('save-item: an existing label keeps its color and description', () => {
   const gh = fakeGitHub({ labels: [{ name: 'epic', color: 'ff0000', description: 'Ours' }] });
   assert.equal(gh.run('save-item', '--kind', 'epic', '--file', gh.draft('e.md', EPIC)).status, 0);

@@ -313,8 +313,9 @@ function linkChild(ctx, repo, parent, child) {
 
 // Create a work item, or update the open one of the same kind and title.
 // With `parent`, the item is a child of that item: duplicates are matched
-// among its children, and a new item is linked under it.
-function saveItem({ exec = run, cwd, kind, file, parent } = {}) {
+// among its children, and a new item is linked under it. With `id`, update
+// that open item, title included, which is how an item is renamed.
+function saveItem({ exec = run, cwd, kind, file, parent, id } = {}) {
   const draft = readDraft(file);
   if (!draft.ok) return draft;
 
@@ -342,12 +343,23 @@ function saveItem({ exec = run, cwd, kind, file, parent } = {}) {
   const label = ensureLabel({ exec, repo, kind });
   if (!label.ok) return label;
 
-  const found = findExisting(ctx, repo, spec, draft.title, parent);
-  if (!found.ok) return failed(found, `listing ${kind} issues`);
+  let found;
+  if (id) {
+    const got = api(ctx, [`repos/${repo}/issues/${id}`]);
+    if (!got.ok && !(got.r && /404|Not Found/.test(got.r.stderr))) return failed(got, `reading #${id}`);
+    const issue = got.ok ? got.data : null;
+    if (!issue || issue.pull_request || issue.state !== 'open' || !isKind(issue, spec)) {
+      return fail('TARGET_UNAVAILABLE', `#${id} is not an open ${kind} in ${repo}.`, `Check the number, or save without --id to create the ${kind}.`);
+    }
+    found = { ok: true, issue, linked: false };
+  } else {
+    found = findExisting(ctx, repo, spec, draft.title, parent);
+    if (!found.ok) return failed(found, `listing ${kind} issues`);
+  }
   const existing = found.issue;
 
   const res = existing
-    ? api(ctx, ['-X', 'PATCH', `repos/${repo}/issues/${existing.number}`], { body: draft.body })
+    ? api(ctx, ['-X', 'PATCH', `repos/${repo}/issues/${existing.number}`], id ? { title: draft.title, body: draft.body } : { body: draft.body })
     : api(ctx, ['-X', 'POST', `repos/${repo}/issues`], {
       title: draft.title,
       body: draft.body,
@@ -1439,10 +1451,11 @@ function listItemsArgs(args) {
 }
 
 function saveItemArgs(args) {
-  const f = flags(args, ['kind', 'file', 'parent']);
+  const f = flags(args, ['kind', 'file', 'parent', 'id']);
   if (!f || !f.kind || !f.file || !KINDS.includes(f.kind)) return null;
   if (f.parent !== undefined && !/^\d+$/.test(f.parent)) return null;
-  return saveItem({ kind: f.kind, file: f.file, parent: f.parent });
+  if (f.id !== undefined && (!/^\d+$/.test(f.id) || f.parent !== undefined)) return null;
+  return saveItem({ kind: f.kind, file: f.file, parent: f.parent, id: f.id });
 }
 
 function accessArgs(args) {
