@@ -1442,6 +1442,23 @@ test('list-changes: a tag with a release links it, and --merged-since starts fro
   assert.equal(json.tags.remote.tag, 'v0.2.0');
 });
 
+test('list-changes: draft releases are listed, oldest first, before any tag is proposed', () => {
+  const old = 'a199f36'.padEnd(40, '0');
+  const gh = releaseRepo({ releases: [
+    { tag: 'v0.0.9', target: 'b'.repeat(40) },
+    { tag: 'v0.1.0', target: old, draft: true, created: '2026-11-16T10:00:00Z' },
+    { tag: 'v0.0.1', target: 'c'.repeat(40), draft: true, created: '2026-10-01T10:00:00Z' },
+  ] });
+  const { status, json } = gh.run('list-changes');
+  assert.equal(status, 0, JSON.stringify(json));
+  assert.deepEqual(json.drafts, [
+    { tag: 'v0.0.1', url: 'https://github.com/octo/repo/releases/tag/v0.0.1', target: 'c'.repeat(40), created: '2026-10-01T10:00:00Z' },
+    { tag: 'v0.1.0', url: 'https://github.com/octo/repo/releases/tag/v0.1.0', target: old, created: '2026-11-16T10:00:00Z' },
+  ], 'published releases are left out');
+
+  assert.deepEqual(releaseRepo().run('list-changes').json.drafts, [], 'no releases, no drafts');
+});
+
 test('list-changes: tags that differ here and on GitHub are reported, not fixed', () => {
   const gh = releaseRepo();
   gh.git('tag', 'v0.1.0');
@@ -1541,6 +1558,8 @@ test('publish-release: a draft makes no tag, and a second run changes nothing', 
   const publish = gh.run('publish-release', '--tag', 'v0.1.0', '--target', head, '--file', notes, '--approved').json;
   assert.equal(publish.code, 'TAG_EXISTS', 'the draft is not silently published or replaced');
   assert.match(publish.message, /already has a draft release/);
+  assert.match(publish.message, new RegExp(`created 2026-01-01T00:00:00Z, for the commit ${head.slice(0, 7)}\\.`), 'the message says where the draft came from');
+  assert.match(publish.fix, /left over from a test/);
 });
 
 test('publish-release: a published release run again succeeds and creates nothing', () => {
