@@ -14,33 +14,34 @@ const { checkEpic, parse } = require('../skills/cairn/structure.js');
 
 const SCRIPT = path.join(__dirname, '..', 'skills', 'cairn', 'structure.js');
 
-const GOOD = `# Players can trade resources between settlements
+const GOOD = `# Players can rescue a starving settlement
 
-## Why
+## Understanding the problem
 
 Settlements run short of food while others hoard it, and players quit when they cannot fix that.
-
-## Who it is for
-
-Players who manage more than one settlement.
-
-## In scope
-
-Trading food, wood, and stone between a player's own settlements.
-
-## Out of scope
-
-Trading with other players.
 
 ## What success looks like
 
 A player can rescue a starving settlement without restarting the map.
 
+- Trading food, wood, and stone between a player's own settlements
+
+## Persona
+
+Players who manage more than one settlement.
+
+- Rescue a starving settlement
+- Move resources between settlements
+
 ## Acceptance Criteria
 
-- [ ] A player can open a trade panel between two settlements
-- [ ] A player can see a caravan travel along the road
-- [x] An enemy raider can intercept a caravan
+1. A player can open a trade panel between two settlements
+1. A player can see a caravan travel along the road
+1. An enemy raider can intercept a caravan
+
+## Out of scope
+
+Trading with other players.
 `;
 
 function problemsFor(text) {
@@ -49,19 +50,112 @@ function problemsFor(text) {
   return result.problems.join('\n');
 }
 
+// Replace an epic's acceptance criteria, keeping "Out of scope" after them.
+const withCriteria = (text, body) => text.replace(/## Acceptance Criteria\n[\s\S]*?\n(?=## Out of scope)/, `## Acceptance Criteria\n\n${body}\n\n`);
+const PERSONA = /## Persona\n[\s\S]*?\n(?=## Acceptance Criteria)/;
+
 test('a well-formed epic passes', () => {
   assert.deepEqual(checkEpic(GOOD), {
-    ok: true, kind: 'epic', title: 'Players can trade resources between settlements',
+    ok: true, kind: 'epic', title: 'Players can rescue a starving settlement',
   });
 });
 
 test('headings match without regard to case or alternate names', () => {
   const text = GOOD
-    .replace('## Why', '## WHY THIS MATTERS')
-    .replace('## Who it is for', '## who')
+    .replace('## Understanding the problem', '## THE PROBLEM')
+    .replace('## Persona', '## persona')
     .replace('## Out of scope', '## Non-goals')
     .replace('## Acceptance Criteria', '## acceptance criteria');
   assert.equal(checkEpic(text).ok, true);
+});
+
+test('the title names one outcome, without a conjunction', () => {
+  for (const word of ['and', 'but', 'or', 'nor', '&']) {
+    const text = GOOD.replace('# Players can rescue a starving settlement', `# Players can trade ${word} rescue settlements`);
+    assert.match(problemsFor(text), /Name the one outcome the epic delivers/, word);
+  }
+  assert.equal(checkEpic(GOOD.replace('starving settlement', 'starving Orlando')).ok, true, 'a word containing "or" is fine');
+});
+
+test('the sections follow the reading order, with "Out of scope" last', () => {
+  const swapped = GOOD.replace(/(## What success looks like\n[\s\S]*?)(## Persona\n[\s\S]*?)(?=## Acceptance Criteria)/, '$2$1');
+  assert.match(problemsFor(swapped), /Put the sections in this order: "Understanding the problem", "What success looks like", "Persona", "Acceptance Criteria", "Out of scope"/);
+  assert.match(problemsFor(`${GOOD}\n## Notes\n\nMore.\n`), /"Out of scope" must be the last section/);
+});
+
+test('an "In scope" section folds into success, as a warning', () => {
+  const text = GOOD.replace('## Persona\n', '## In scope\n\nTrading.\n\n## Persona\n');
+  const result = checkEpic(text);
+  assert.equal(result.ok, true);
+  assert.match(result.warnings[0], /Fold "In scope" into "What success looks like"/);
+});
+
+test('an epic written in an earlier layout keeps its sections readable', () => {
+  const legacy = GOOD
+    .replace('## Understanding the problem', '## Why')
+    .replace(PERSONA, '## Who it is for\n\nPlayers who manage more than one settlement.\n\n');
+  assert.equal(checkEpic(legacy).ok, true);
+});
+
+// The same epic for two personas: a table, and criteria grouped by persona.
+const MULTI = withCriteria(GOOD.replace(PERSONA, `## Personas
+
+| Persona | Jobs to be done |
+|---|---|
+| Player | Rescue a starving settlement, move resources between settlements |
+| Raider | Intercept caravans |
+
+`), `### Player
+
+1. A player can open a trade panel between two settlements
+2. A player can see a caravan travel along the road
+
+### Raider
+
+3. An enemy raider can intercept a caravan`);
+
+test('one persona is a paragraph and a bulleted list of jobs', () => {
+  const withPersona = (body) => GOOD.replace(PERSONA, `## Persona\n\n${body}\n\n`);
+  assert.match(problemsFor(withPersona('Players who manage settlements.')), /a bulleted list/, 'no jobs');
+  assert.match(problemsFor(withPersona('- Rescue a settlement')), /a short paragraph that names them/, 'no paragraph');
+  assert.match(problemsFor(withPersona('| Persona | Jobs to be done |\n|---|---|\n| Player | Trade |')), /table is for more than one persona/);
+});
+
+test('the persona heading is singular for one, plural for several', () => {
+  assert.match(problemsFor(GOOD.replace('## Persona\n', '## Personas\n')), /With one persona, call the section "## Persona"/);
+  assert.match(problemsFor(MULTI.replace('## Personas\n', '## Persona\n')), /With more than one persona, call the section "## Personas"/);
+});
+
+test('more than one persona is a table of jobs to be done', () => {
+  assert.equal(checkEpic(MULTI).ok, true);
+  const table = /\| Persona \|[\s\S]*?caravans \|/;
+  const cases = {
+    '| Persona | Goal |\n|---|---|\n| Player | Trade |\n| Raider | Raid |': /columns "Persona" and "Jobs to be done"/,
+    '| Persona | Jobs to be done |\n|---|---|\n| Player | |\n| Raider | Raid |': /needs a persona and its jobs/,
+  };
+  for (const [section, want] of Object.entries(cases)) {
+    assert.match(problemsFor(MULTI.replace(table, section)), want, section);
+  }
+  assert.equal(checkEpic(MULTI.replace('| Persona | Jobs to be done |', '| persona | Jobs To Be Done |')).ok, true);
+});
+
+test('a multi-persona epic groups its criteria by persona', () => {
+  assert.match(problemsFor(MULTI.replace(/### .*\n\n/g, '')), /group the acceptance criteria under a "### <persona>" heading/);
+  const stray = checkEpic(MULTI.replace('### Raider', '### Bandit'));
+  assert.equal(stray.ok, true, 'an unknown group only warns');
+  assert.match(stray.warnings.join('\n'), /group "Bandit" is not a persona/);
+  assert.equal(checkEpic(MULTI.replace('### Player', '### PLAYER')).ok, true);
+});
+
+test('only the persona names decide who the users are', () => {
+  const text = MULTI
+    .replace('Rescue a starving settlement', 'Report bugs to developers')
+    .replace('2. A player can see a caravan travel along the road', '2. A developer can publish a mod');
+  assert.match(checkEpic(text).warnings.join('\n'), /mentions "developer"/);
+  const single = GOOD
+    .replace('- Rescue a starving settlement', '- Report bugs to developers')
+    .replace('1. A player can see a caravan travel along the road', '1. A developer can publish a mod');
+  assert.match(checkEpic(single).warnings[0], /mentions "developer"/, 'a job in the list does not count');
 });
 
 test('a missing title is reported', () => {
@@ -69,7 +163,7 @@ test('a missing title is reported', () => {
 });
 
 test('each missing section is reported by name', () => {
-  for (const heading of ['Why', 'Who it is for', 'In scope', 'Out of scope', 'What success looks like', 'Acceptance Criteria']) {
+  for (const heading of ['Understanding the problem', 'What success looks like', 'Persona', 'Acceptance Criteria', 'Out of scope']) {
     const without = GOOD.replace(new RegExp(`## ${heading}\\n`), '## Notes\n');
     assert.match(problemsFor(without), new RegExp(`Missing the "${heading}" section`), heading);
   }
@@ -80,26 +174,19 @@ test('an empty prose section is reported', () => {
   assert.match(problemsFor(text), /"Out of scope" section is empty/);
 });
 
-test('acceptance criteria must be the last section', () => {
-  assert.match(problemsFor(`${GOOD}\n## Notes\n\nMore.\n`), /must be the last section/);
-});
-
 test('acceptance criteria need at least one item', () => {
-  const text = GOOD.replace(/## Acceptance Criteria\n[\s\S]*$/, '## Acceptance Criteria\n\nTBD\n');
-  assert.match(problemsFor(text), /has no items/);
+  assert.match(problemsFor(withCriteria(GOOD, 'TBD')), /has no items/);
 });
 
 test('criteria must be persona capabilities', () => {
   const cases = {
-    '- [ ] Trade panel': /is not a capability/,
-    '- [ ] Caravan system': /is not a capability/,
-    '- [ ] A developer can add a trade API': /"Who it is for" does not name developers/,
-    '- [ ] Developers can configure routes': /is not a capability|not a persona/,
-    '- [ ] A trade system can balance prices': /names a system part/,
-    '- [ ] A player can': /is not a capability/,
+    '1. Trade panel': /is not a capability/,
+    '1. Caravan system': /is not a capability/,
+    '1. Developers can configure routes': /is not a capability|not a persona/,
+    '1. A player can': /is not a capability/,
   };
   for (const [line, want] of Object.entries(cases)) {
-    const text = GOOD.replace('- [ ] A player can see a caravan travel along the road', line);
+    const text = GOOD.replace('1. A player can see a caravan travel along the road', line);
     assert.match(problemsFor(text), want, line);
   }
 });
@@ -107,17 +194,19 @@ test('criteria must be persona capabilities', () => {
 test('a developer is a persona when the epic is for developers', () => {
   const tool = GOOD
     .replace('Players who manage more than one settlement.', 'Developers who ship game mods.')
-    .replace('- [ ] A player can see a caravan travel along the road', '- [ ] A developer can publish a mod to the workshop');
+    .replace('1. A player can see a caravan travel along the road', '1. A developer can publish a mod to the workshop');
   assert.equal(checkEpic(tool).ok, true);
   assert.equal(checkEpic(tool.replace('A developer can publish', 'A dev can publish')).ok, true, '"dev" too');
-  const notForThem = GOOD.replace('- [ ] A player can see a caravan travel along the road', '- [ ] A developer can publish a mod to the workshop');
-  assert.match(problemsFor(notForThem), /"Who it is for" does not name developers/);
-  assert.match(problemsFor(tool.replace('- [ ] A player can open a trade panel between two settlements', '- [ ] A trade system can balance prices')), /names a system part/, 'system parts are still not personas');
+  const notForThem = GOOD.replace('1. A player can see a caravan travel along the road', '1. A developer can publish a mod to the workshop');
+  const warned = checkEpic(notForThem);
+  assert.equal(warned.ok, true, 'a warning never blocks');
+  assert.match(warned.warnings[0], /mentions "developer"/);
+  assert.equal(checkEpic(tool).warnings, undefined, 'no warning when developers are the users');
 });
 
 test('every problem is reported, not just the first', () => {
-  const result = checkEpic('# Title\n\n## Why\n\nBecause.\n');
-  assert.equal(result.problems.length, 5);
+  const result = checkEpic('# Title\n\n## Understanding the problem\n\nBecause.\n');
+  assert.equal(result.problems.length, 4);
 });
 
 test('parse reads the title and sections', () => {
@@ -166,8 +255,8 @@ A player pans the camera across the map by holding W, A, S, or D.
 
 ## Acceptance Criteria
 
-- [ ] Set up the terrain scene the camera moves over
-- [ ] Add the camera input handler
+1. Set up the terrain scene the camera moves over
+1. Add the camera input handler
 `;
 
 function featureProblems(text) {
@@ -183,8 +272,6 @@ test('feature: a well-formed feature passes', () => {
 test('feature: the title must be one persona capability', () => {
   const cases = {
     'Camera movement': /is not a capability/,
-    'A developer can wire up input': /"Who it is for" does not name developers/,
-    'A camera system can pan': /names a system part/,
     'A player can move and zoom the camera': /more than one capability/,
     'A player can pan or rotate the camera': /more than one capability/,
   };
@@ -193,19 +280,38 @@ test('feature: the title must be one persona capability', () => {
   }
 });
 
+test('feature: wording for builders warns but never blocks', () => {
+  const withTitle = (title) => FEATURE.replace('A player can move the camera with WASD', title);
+  const audience = 'Shoppers who buy in store.';
+  for (const title of ['A store manager can cancel an eligible order', 'A package manager can resolve versions', 'A customer service manager can issue a refund']) {
+    assert.deepEqual(checkFeature(withTitle(title), { audience }), { ok: true, kind: 'feature', title }, title);
+  }
+  const cases = {
+    'A developer can wire up input': /mentions "developer"/,
+    'A shopper can pay faster for engineers': /mentions "engineers"/,
+    'A camera system can pan': /technical actor/,
+  };
+  for (const [title, want] of Object.entries(cases)) {
+    const result = checkFeature(withTitle(title), { audience });
+    assert.equal(result.ok, true, title);
+    assert.match(result.warnings[0], want, title);
+  }
+  assert.equal(checkFeature(withTitle('A camera system can pan'), { audience: 'Engineers who tune cameras.' }).warnings, undefined);
+});
+
 test('feature: a developer persona passes when its epic is for developers', () => {
   const text = FEATURE.replace('A player can move the camera with WASD', 'A developer can preview a mod in the editor');
-  assert.equal(checkFeature(text, { audience: 'Developers who ship game mods.' }).ok, true);
-  assert.equal(checkFeature(text, { audience: 'Players who manage settlements.' }).ok, false);
-  assert.equal(checkFeature(text).ok, false, 'without the audience, a developer persona is not assumed');
+  assert.equal(checkFeature(text, { audience: 'Developers who ship game mods.' }).warnings, undefined);
+  assert.equal(checkFeature(text, { audience: 'Players who manage settlements.' }).warnings.length, 1);
+  assert.equal(checkFeature(text).warnings.length, 1, 'without the audience, a developer persona is worth a warning');
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-structure-'));
   const draft = path.join(dir, 'feature.md');
   fs.writeFileSync(draft, text);
   const run = (...args) => spawnSync(process.execPath, [SCRIPT, 'feature', draft, ...args], { encoding: 'utf8' }).status;
   assert.equal(run('--for', 'Developers who ship game mods.'), 0);
-  assert.equal(run('--for', 'Players.'), 1);
-  assert.equal(run(), 1);
+  assert.equal(run('--for', 'Players.'), 0, 'a warning does not fail the check');
+  assert.equal(run(), 0);
   assert.equal(run('--for'), 2);
   assert.equal(run('--who', 'Developers'), 2);
   assert.equal(spawnSync(process.execPath, [SCRIPT, 'epic', draft, '--for', 'Developers'], { encoding: 'utf8' }).status, 2, 'only features take --for');
@@ -227,20 +333,44 @@ test('feature: expected behavior and acceptance criteria are required', () => {
   assert.match(featureProblems(FEATURE.replace(/## Acceptance Criteria[\s\S]*$/, '')), /Missing the "Acceptance Criteria" section/);
   assert.match(featureProblems(FEATURE.replace(/## Acceptance Criteria\n[\s\S]*$/, '## Acceptance Criteria\n\nLater.\n')), /has no items/);
   // Unlike an epic, a feature may have sections after its criteria, such as Tasks.
-  assert.equal(checkFeature(`${FEATURE}\n## Tasks\n\n- [ ] #14\n`).ok, true);
+  assert.equal(checkFeature(`${FEATURE}\n## Tasks\n\n1. #14\n`).ok, true);
 });
 
 test('feature: task criteria are free text or references', () => {
-  const text = FEATURE.replace('- [ ] Add the camera input handler', '- [ ] #14\n- [ ] CAM-7');
+  const text = FEATURE.replace('1. Add the camera input handler', '1. #14\n1. CAM-7');
   assert.equal(checkFeature(text).ok, true);
+});
+
+test('acceptance criteria are a numbered list, not a checklist', () => {
+  for (const bullet of ['- [ ] ', '- [x] ', '- ']) {
+    const epic = GOOD.replace('1. A player can see a caravan', `${bullet}A player can see a caravan`);
+    assert.match(problemsFor(epic), /must be a numbered list/, bullet);
+    const feature = FEATURE.replace('1. Add the camera input handler', `${bullet}Add the camera input handler`);
+    assert.match(featureProblems(feature), /must be a numbered list/, bullet);
+  }
+  assert.equal(checkEpic(GOOD.replace('1. A player can see', '2) A player can see')).ok, true, '"2)" is numbered too');
+});
+
+test('an epic for more than one persona recommends a split, without blocking', () => {
+  const result = checkEpic(MULTI);
+  assert.equal(result.ok, true);
+  assert.match(result.warnings.join('\n'), /covers 2 personas \(Player, Raider\)\. Recommend one epic per persona/);
+  assert.equal(checkEpic(GOOD).warnings, undefined, 'one persona needs no split');
+});
+
+test('an epic with many criteria recommends a split, without blocking', () => {
+  const many = (n) => Array.from({ length: n }, (_, i) => `${i + 1}. A player can do thing ${i + 1}`).join('\n');
+  const result = checkEpic(withCriteria(GOOD, many(9)));
+  assert.equal(result.ok, true);
+  assert.match(result.warnings.join('\n'), /has 9 acceptance criteria\. More than 8/);
+  assert.equal(checkEpic(withCriteria(GOOD, many(8))).warnings, undefined);
 });
 
 // Epics after decomposition
 
 test('epic: acceptance criteria may be references to child items', () => {
-  const text = GOOD.replace(/## Acceptance Criteria\n[\s\S]*$/, '## Acceptance Criteria\n\n- [ ] #2\n- [x] #3\n- [ ] TRADE-12\n');
-  assert.equal(checkEpic(text).ok, true);
-  const mixed = GOOD.replace('- [ ] A player can see a caravan travel along the road', '- [ ] #2 and more');
+  assert.equal(checkEpic(withCriteria(GOOD, '1. #2\n2. #3\n3. TRADE-12')).ok, true);
+  const mixed = GOOD.replace('1. A player can see a caravan travel along the road', '1. #2 and more');
   assert.equal(checkEpic(mixed).ok, false, 'a reference with extra text is not a bare reference');
 });
 

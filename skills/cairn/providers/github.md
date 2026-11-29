@@ -20,7 +20,7 @@ count:
   Every item also gets the kind label (`feature`, `task`) as a backup. Where
   no type exists, as with `epic` in most repositories, the label alone
   marks the kind.
-- **References:** refer to an item as `#<id>` (for example `- [ ] #12`).
+- **References:** refer to an item as `#<id>` (for example `1. #12` in a numbered list).
   GitHub expands these into the item's title and status.
 - **Children** are native sub-issues.
 - **Summary lines:** a feature-completed summary names its items line
@@ -42,7 +42,7 @@ Run each one as `node "${CLAUDE_SKILL_DIR}/providers/github.js" <command>`.
 | `comment --on <n> --file - [--key <k>]` | `gh api` issue comments | Adds the hidden Cairn marker |
 | `list-items --kind <kind>` | `gh api` issues by type or label | |
 | `order-children --parent <n> --ids <n,n>` | `gh api` sub-issue reprioritize | Moves only what is out of place |
-| `save-item --kind <kind> --file - [--parent <n>]` | `gh api` create or update, and sub-issue link | |
+| `save-item --kind <kind> --file - [--parent <n> \| --id <n>]` | `gh api` create or update, and sub-issue link | |
 | `start-change --for <n> [--partial <name>]` | `gh issue develop`, `git fetch`, `git checkout` | The linked branch gets GitHub's own name. A partial branch is `<n>-<name>` |
 | `push-change` | `git ls-remote`, `git push -u origin HEAD` | No force flag, ever |
 | `save-change --for <n> --file - [--partial [--closes <n,n>]]` | `gh pr list`, `gh pr create` or `gh pr edit`, `gh pr view` | Ends the description with `Closes #n` lines, or `Part of #n.` |
