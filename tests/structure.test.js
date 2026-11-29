@@ -246,10 +246,6 @@ const { checkFeature } = require('../skills/cairn/structure.js');
 
 const FEATURE = `# A player can move the camera with WASD
 
-## Understanding the problem
-
-A player cannot see the whole map at once, so parts of their settlement stay out of view.
-
 ## What success looks like
 
 A player pans the camera across the map by holding W, A, S, or D.
@@ -327,10 +323,8 @@ test('feature: "and" between personas is one capability, not two', () => {
 });
 
 test('feature: a feature written in the earlier layout still passes', () => {
-  const legacy = FEATURE
-    .replace(/## Understanding the problem\n\n.*\n\n## What success looks like\n\n/, 'A player pans the camera across the map.\n\n## Expected behavior\n\n');
+  const legacy = FEATURE.replace('## What success looks like\n\n', 'A player pans the camera across the map.\n\n## Expected behavior\n\n');
   assert.equal(checkFeature(legacy).ok, true);
-  assert.match(featureProblems(legacy.replace('A player pans the camera across the map.\n', '')), /Missing the "Understanding the problem" section/);
 });
 
 test('feature: the title names one capability, without a conjunction', () => {
@@ -340,13 +334,12 @@ test('feature: the title names one capability, without a conjunction', () => {
   }
 });
 
-test('feature: the problem, success, and criteria are required, in order', () => {
-  assert.match(featureProblems(FEATURE.replace('## Understanding the problem', '## Notes')), /Missing the "Understanding the problem" section/);
+test('feature: success and criteria are required, in order', () => {
   assert.match(featureProblems(FEATURE.replace('## What success looks like', '## Notes')), /Missing the "What success looks like" section/);
-  assert.match(featureProblems(FEATURE.replace(/(## Understanding the problem\n\n).*\n/, '$1')), /"Understanding the problem" section is empty/);
+  assert.match(featureProblems(FEATURE.replace(/(## What success looks like\n\n)[\s\S]*?(?=## Acceptance Criteria)/, '$1')), /"What success looks like" section is empty/);
   assert.match(featureProblems(FEATURE.replace(/## Acceptance Criteria[\s\S]*$/, '')), /Missing the "Acceptance Criteria" section/);
   assert.match(featureProblems(FEATURE.replace(/## Acceptance Criteria\n[\s\S]*$/, '## Acceptance Criteria\n\nLater.\n')), /has no items/);
-  const swapped = FEATURE.replace(/(## Understanding the problem\n[\s\S]*?)(## What success looks like\n[\s\S]*?)(?=## Acceptance Criteria)/, '$2$1');
+  const swapped = FEATURE.replace(/(## What success looks like\n[\s\S]*?)(## Acceptance Criteria\n[\s\S]*$)/, '$2\n$1');
   assert.match(featureProblems(swapped), /Put the sections in this order/);
   // Unlike an epic, a feature may have sections after its criteria, such as Tasks.
   assert.equal(checkFeature(`${FEATURE}\n## Tasks\n\n1. #14\n`).ok, true);

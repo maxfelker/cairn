@@ -357,11 +357,8 @@ whoever experiences it.
      (setup, plumbing, base components) is not a feature. Order the
      features, then put that work as the earliest tasks of the first
      feature that needs it.
-3. **Draft each feature** in the same shape as an epic, without the
-   persona and out-of-scope sections:
+3. **Draft each feature** with these sections, in this order:
    - `# <title>`: the capability.
-   - `## Understanding the problem`: what goes wrong for the persona today
-     without this capability, in plain human terms.
    - `## What success looks like`: what the persona sees when it works. Use
      a short paragraph, with bullets when there is more than one part. Spell
      out the epic's criteria this feature delivers, in words, because the
