@@ -1,96 +1,129 @@
 # Cairn
 
-**Give your agents a high-quality inner loop for the SDLC.**
+**A shared software development lifecycle for humans and agents.**
 
-When an agent works today, its plans, decisions, and progress usually stay in a terminal session or a local Markdown file. Only the person at that keyboard can see them. Cairn moves that context into your team's SDLC tool. Ideas become epics, features, and tasks. Feedback goes into issue and pull request threads. Releases are built from the work record. Every person and every agent reads the same source of truth, and anyone can pick up the work where someone else left off.
+Cairn is a Claude Code plugin that helps you follow software development lifecycle (SDLC) best practices without repeatedly prompting your agent. It breaks down ideas into user-centric features and helps deliver them through software releases. It uses systems of record like GitHub to capture what was built and why decisions were made, so humans and agents can collaborate using the same tools.
 
-Cairn follows the workflow in [Share agentic context in your SDLC tools instead of committing markdown files](https://maxfelker.com/article/sharing-agentic-context-in-your-sdlc-tools).
+Cairn follows the principles described in [Sharing agentic context in your SDLC tools](https://maxfelker.com/article/sharing-agentic-context-in-your-sdlc-tools).
 
-Cairn currently runs in Claude Code and supports GitHub. You need `git`, Node.js 18 or later, and the [GitHub CLI](https://cli.github.com).
+## Composition of work
+
+Cairn breaks ideas into epics and features that deliver end-to-end working software. Solutions architecture establishes shared technical decisions, while tasks define the work needed to implement each feature. Cairn records this information in a system of record like GitHub so everyone on the team, including agents, can review, comment on, and update the plan before implementation begins.
+
+```mermaid
+flowchart TD
+    I((Idea))
+    I --- E1[Epic A]
+    I --- E2[Epic B]
+    I --- E3[Epic C]
+    E2 --- F1[Feature A]
+    E2 --- F2[Feature B]
+    F1 --- T1[Task 1]
+    F1 --- T2[Task 2]
+    F2 --- T3[Task 1]
+    F2 --- T4[Task 2]
+    T1 --- P1[Pull Request A]
+    T2 --- P1
+    T3 --- P2[Pull Request B]
+    T4 --- P2
+    P1 --- R((Release))
+    P2 --- R
+```
+
+## Software development lifecycle
+
+Cairn scopes tasks before implementation so developers and agents can build what the team has agreed upon. Work comes together in pull requests where humans and agents can review code, share evidence, and provide feedback.
+
+Cairn works with existing CI/CD pipelines and follows semantic versioning and release management best practices. It helps you produce human-friendly release notes and changelogs that make it easy to communicate new capabilities to users.
+
+```mermaid
+flowchart LR
+    I((Idea)) --> E[Epic]
+    E --> F1[Feature A]
+    E --> F2[Feature B]
+    F1 --> T1[Task 1]
+    F1 --> T2[Task 2]
+    F2 --> T3[Task 1]
+    F2 --> T4[Task 2]
+    T1 --> P1[Pull Request A]
+    T2 --> P1
+    T3 --> P2[Pull Request B]
+    T4 --> P2
+    P1 --> V1[Review]
+    P2 --> V2[Review]
+    V1 --> M1[Merge]
+    V2 --> M2[Merge]
+    M1 --> R((Release))
+    M2 --> R
+```
 
 ## Get started
 
-1. **Install Cairn.** In Claude Code, run:
+Cairn currently supports Claude Code and GitHub. You need `git`, Node.js 18 or later, and the [GitHub CLI](https://cli.github.com).
 
-   ```
-   /plugin marketplace add maxfelker/cairn
-   /plugin install cairn@cairn
-   ```
+**1. Install Cairn**
 
-2. **Log in to GitHub.** Run `gh auth login`. Skip this if `gh auth status` says you are logged in.
-3. **Check the setup.** Start a new session in a clone of a GitHub repository, and ask:
-
-   ```
-   Is Cairn set up?
-   ```
-
-There are no commands to learn. Cairn works out the next step from what you ask and from the state of the work on GitHub.
-
-## Walk through the lifecycle
-
-Copy each prompt into Claude Code, and swap in your own idea and numbers. Cairn asks before it merges or publishes anything.
-
-**Create an epic from what you share in the terminal.** Paste an idea, notes, or a transcript after the prompt.
+Run the following commands in Claude Code:
 
 ```
-Plan this idea: <paste your idea, notes, or transcript>
+/plugin marketplace add maxfelker/cairn
+/plugin install cairn@cairn
 ```
 
-**Break the epic into features.** Each feature is one capability, such as "A player can move the camera with WASD".
+**2. Authenticate with GitHub**
 
-```
-Break down epic #1 into features
-```
-
-**Design the architecture across the features.** Cairn records one plan for shared work, interfaces, and build order, as a comment on the epic.
-
-```
-How should we build epic #1?
+```bash
+gh auth login
 ```
 
-**Break a feature into technical tasks.** The tasks follow the architecture.
+Skip this step if you are already authenticated.
+
+**3. Verify your installation**
+
+Start a new Claude Code session in your repository and ask:
 
 ```
-Break down feature #2 into tasks
+Is Cairn set up?
 ```
 
-**Build a feature and open a pull request.** Cairn builds the tasks on one branch, then opens a pull request for review.
+## How to use Cairn
 
-```
-Work on #2
-```
+Cairn determines what to do based on your request and the current state of work in GitHub. Use natural language to guide your work through the software development lifecycle.
 
-**Review the pull request, and have Cairn make the changes.** Leave comments on the pull request in GitHub, then:
+| Activity | Example prompt |
+|---|---|
+| Create an epic | Plan this idea: `<paste your idea, notes, document links, website URLs, or file paths>` |
+| Define features | Break down epic #1 into features |
+| Establish solutions architecture | How should we build epic #1? |
+| Define technical tasks | Break down feature #2 into tasks |
+| Implement a feature | Work on #2 |
+| Address review feedback | Address the feedback on #31 |
+| Review and merge | Is #31 ready? |
+| Create a release | Prepare a release |
 
-```
-Address the feedback on #31
-```
-
-When the review is done, ask `Is #31 ready?`. Cairn merges only when you say yes.
-
-**Publish a versioned release.** Cairn proposes a semantic version and notes from the merged work, then tags it and publishes a GitHub release when you say yes.
-
-```
-Prepare a release
-```
+Cairn requires human approval before merging pull requests or publishing releases.
 
 ## Manage the plugin
 
-| To | Run in Claude Code |
+| Action | Command |
 |---|---|
-| Install | `/plugin marketplace add maxfelker/cairn`, then `/plugin install cairn@cairn` |
-| Install for a team | `claude plugin install cairn@cairn --scope project` in a shell in the repository, then commit `.claude/settings.json` |
-| Turn off for now | `/plugin disable cairn@cairn` |
-| Turn back on | `/plugin enable cairn@cairn` |
-| Update | `/plugin marketplace update cairn`, then `/plugin update cairn@cairn`, then restart Claude Code |
-| Uninstall | `/plugin uninstall cairn@cairn`, then `/plugin marketplace remove cairn` |
+| Install | `/plugin install cairn@cairn` |
+| Install for a team | `claude plugin install cairn@cairn --scope project` |
+| Disable | `/plugin disable cairn@cairn` |
+| Enable | `/plugin enable cairn@cairn` |
+| Update marketplace | `/plugin marketplace update cairn` |
+| Update plugin | `/plugin update cairn@cairn` |
+| Uninstall | `/plugin uninstall cairn@cairn` |
+| Remove marketplace | `/plugin marketplace remove cairn` |
 
-Cairn keeps all of its state in GitHub, so uninstalling leaves nothing to clean up.
+Run the team install command in a shell in your repository, not in Claude Code. Then commit `.claude/settings.json`. Restart Claude Code after you update Cairn.
 
-## Status
+Your engineering context remains in GitHub even if you uninstall Cairn.
 
-Cairn is early. The [epic](https://github.com/maxfelker/cairn/issues/1) tracks what is built and what comes next. To work on Cairn itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
+## Contributing
+
+See [CONTRIBUTING.md](https://github.com/maxfelker/cairn/blob/main/CONTRIBUTING.md) to contribute to Cairn.
 
 ## License
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](https://github.com/maxfelker/cairn/blob/main/LICENSE)
