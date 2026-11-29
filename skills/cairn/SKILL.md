@@ -398,7 +398,9 @@ anyone can read and that later steps build on.
    `architecture.js status -`. It says whether an architecture is
    `missing`, `stale` (and which features it misses or that were renamed),
    or `current`, and gives the `covers` line for the current features. When
-   updating, start from the existing comment it returns.
+   updating, start from the existing comment it returns. Read its
+   `replies` too: comments posted after the architecture, often answers to
+   its open questions. Fold every answer into the update.
 3. **Read the code.** Look at the parts of the repository the features
    touch: what exists to reuse, where new code belongs, and what several
    features would otherwise build twice.
@@ -411,8 +413,10 @@ anyone can read and that later steps build on.
    - `## Build order`: the open features in the order to build them, each
      with what it depends on.
    - `## Trade-offs`: what was considered and given up.
-   - `## Open questions`: anything unclear, or "None". When features
-     conflict, ask the user instead of choosing silently.
+   - `## Open questions`: anything unclear, as a numbered list, or
+     "None". Number them so an answer can name its question. When features
+     conflict, ask the user instead of choosing silently. An answered
+     question becomes a decision, and leaves this list.
 
    Refer to items in the provider's short form. Paste the `covers` line
    from step 2, unchanged, as the last line. Pipe the draft to
@@ -420,9 +424,23 @@ anyone can read and that later steps build on.
 5. **Post it.** Pipe the draft to
    `comment --on <epic> --key architecture --file -`. The key makes a
    re-run update the same comment instead of adding a second.
-6. **Reply briefly** with the link, the build order in one line, and any
-   open questions. Suggest breaking the first feature in the build order
-   into tasks as the next step.
+6. **Ask the open questions.** Ask each one with your question tool when
+   you have one (in Claude Code, `AskUserQuestion`, up to four questions
+   at a time). Give your recommended answer as the first option, marked
+   "(Recommended)", and one or two real alternatives. The tool adds a
+   write-in option. The user can also skip a question and answer later on
+   the epic. Then:
+   - Post the answers on the epic as one `**Decision:**` comment. Its
+     first line says the open questions are answered. List each answer
+     with its question's number, in the user's words. Check it with
+     `structure.js comment -` first.
+   - Update the architecture: move each answered question into
+     `## Decisions`, renumber what is still open, and post it again with
+     the same key.
+7. **Reply briefly** with the link, the build order in one line, and any
+   questions still open. Say that the user can answer them in a comment on
+   the epic. Suggest breaking the first feature in the build order into
+   tasks as the next step.
 
 ### Break a feature into tasks
 
@@ -437,10 +455,17 @@ capability: concrete engineering steps a person or an agent can pick up.
    `get-item --id <epic>` and pipe it to `architecture.js status -`.
    - `missing` or `stale`: say so with its `reason`, offer **Record an
      epic's architecture**, and stop. Do not create tasks.
-   - `current`: read the architecture comment it returns. Plan the tasks
-     from it: build the shared foundation it assigns to this feature, and
-     do not repeat foundation an earlier feature in the build order owns.
-     Depend on that work instead.
+   - `current`: read the architecture comment it returns, and its
+     `replies`. Plan the tasks from both: build the shared foundation it
+     assigns to this feature, and do not repeat foundation an earlier
+     feature in the build order owns. Depend on that work instead.
+   - **Answers come first.** A reply that answers an open question, from
+     the terminal or written on the epic, overrides the architecture. If
+     the architecture does not reflect an answer yet, update it first, as
+     in "Record an epic's architecture". Then name the answer in the task
+     it shapes, under `## Implementation guidance`.
+   - If an open question this feature depends on is still unanswered, ask
+     it before planning, as in "Record an epic's architecture".
 
    A feature with no parent epic has no architecture. Plan it on its own.
 3. **Decide whether to split it.**

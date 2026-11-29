@@ -108,6 +108,25 @@ test('check: every missing or empty section is reported', () => {
   assert.match(r.problems.join('\n'), /"Trade-offs" section is empty/);
 });
 
+test('check: open questions are a numbered list, or None', () => {
+  const withQuestions = (body) => DRAFT.replace('## Open questions\n\nNone.', `## Open questions\n\n${body}`);
+  assert.deepEqual(check(withQuestions('1. Which engine?\n2. Which platforms?')), { ok: true });
+  for (const body of ['- Which engine?', 'Which engine?', '1. Which engine?\n- Which platforms?']) {
+    assert.match(check(withQuestions(body)).problems.join('\n'), /numbered list/, body);
+  }
+  assert.deepEqual(check(withQuestions('none')), { ok: true });
+});
+
+test('status: replies are the comments posted after the architecture', () => {
+  const before = { id: '1', author: 'ann', body: 'Early thought', url: 'u1', at: 't1' };
+  const answer = { id: '3', author: 'ann', body: '1. Yes', url: 'u3', at: 't3' };
+  const fromTerminal = { id: '4', author: 'octo', body: '**Decision:** Answers', url: 'u4', at: 't4', cairn: true };
+  const r = status(epic([before, { id: '2', ...archComment(coversLine([FEATURES[0], FEATURES[1]])) }, answer, fromTerminal]));
+  assert.equal(r.status, 'current');
+  assert.deepEqual(r.replies.map((c) => [c.id, c.cairn]), [['3', false], ['4', true]]);
+  assert.equal(status(epic([])).replies, undefined, 'no architecture, no replies');
+});
+
 test('check: the covers line is required, once, and lists features', () => {
   const without = DRAFT.replace(/<!-- cairn covers=.* -->\n/, '');
   assert.match(check(without).problems.join('\n'), /no covers line/);
