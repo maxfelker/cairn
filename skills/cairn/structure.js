@@ -21,16 +21,19 @@
 const fs = require('node:fs');
 
 // Required epic sections, in reading order. Headings match without regard to
-// case, using any of the listed names.
+// case, using any of the listed names. The later names keep epics written
+// in an earlier layout readable.
 const EPIC_SECTIONS = [
-  { key: 'why', label: 'Why', names: ['why', 'why it matters', 'why this matters'] },
-  // Epics written before the Personas table keep their prose section.
-  { key: 'who', label: 'Personas', names: ['personas', 'who it is for', 'who this is for', 'who'] },
-  { key: 'in', label: 'In scope', names: ['in scope', 'scope'] },
-  { key: 'out', label: 'Out of scope', names: ['out of scope', 'non-goals'] },
+  { key: 'problem', label: 'Understanding the problem', names: ['understanding the problem', 'the problem', 'problem', 'why', 'why it matters', 'why this matters'] },
   { key: 'success', label: 'What success looks like', names: ['what success looks like', 'success'] },
+  { key: 'who', label: 'Persona', names: ['persona', 'personas', 'who it is for', 'who this is for', 'who'] },
   { key: 'criteria', label: 'Acceptance Criteria', names: ['acceptance criteria'] },
+  { key: 'out', label: 'Out of scope', names: ['out of scope', 'non-goals'] },
 ];
+
+// An epic title is one outcome. A conjunction usually joins two outcomes,
+// which is two epics, or a problem and its fix, which belongs in the body.
+const CONJUNCTION = /\b(and|but|or|nor)\b|&/i;
 
 // Capabilities are written for whoever uses the product. A draft that talks
 // about the people building it, or names a technical part as its actor, may
@@ -86,7 +89,7 @@ function capabilityWarning(text, what, audience = '') {
   if (!m || BUILDERS.test(audience)) return null;
   const builder = BUILDERS.exec(text);
   if (builder) {
-    return `${what} "${text}" mentions "${builder[0]}", but the epic's personas do not. Keep it only if they are the product's users.`;
+    return `${what} "${text}" mentions "${builder[0]}", but the epic's persona section does not. Keep it only if they are the product's users.`;
   }
   const actor = TECHNICAL_ACTORS.exec(m[1]);
   if (actor) {
@@ -268,6 +271,9 @@ function checkEpic(text) {
   const { title, sections } = parse(text);
 
   if (!title) problems.push('The draft must start with a "# <title>" line.');
+  else if (CONJUNCTION.test(title)) {
+    problems.push(`The title "${title}" joins ideas with "${CONJUNCTION.exec(title)[0]}". Name the one outcome the epic delivers, without "and", "but", or "or".`);
+  }
 
   const found = {};
   for (const want of EPIC_SECTIONS) {
@@ -282,11 +288,20 @@ function checkEpic(text) {
     }
   }
 
+  const order = EPIC_SECTIONS.filter((w) => found[w.key]).map((w) => sections.indexOf(found[w.key]));
+  if (order.some((at, i) => i > 0 && at < order[i - 1])) {
+    problems.push(`Put the sections in this order: ${EPIC_SECTIONS.map((w) => `"${w.label}"`).join(', ')}.`);
+  }
+  if (found.out && sections[sections.length - 1] !== found.out) {
+    problems.push('"Out of scope" must be the last section.');
+  }
+  const inScope = sections.find((s) => ['in scope', 'scope'].includes(s.name));
+  if (inScope) {
+    warnings.push('Fold "In scope" into "What success looks like", as a bulleted list when there is more than one part.');
+  }
+
   const criteria = found.criteria;
   if (criteria) {
-    if (sections[sections.length - 1] !== criteria) {
-      problems.push('"Acceptance Criteria" must be the last section.');
-    }
     const items = listItems(criteria);
     if (items.length === 0) {
       problems.push('"Acceptance Criteria" has no items. List each capability as "1. A <persona> can …".');
@@ -297,12 +312,15 @@ function checkEpic(text) {
       warnings.push(`The epic has ${items.length} acceptance criteria. More than ${MAX_EPIC_CRITERIA} usually means it should be split, such as into one epic per persona. Ask the user before splitting it.`);
     }
     let audience = found.who ? found.who.lines.join('\n') : '';
-    if (found.who && found.who.name === 'personas' && audience.trim()) {
+    if (found.who && ['persona', 'personas'].includes(found.who.name) && audience.trim()) {
       const personas = readPersonas(found.who);
       if (personas.problem) problems.push(personas.problem);
       else {
         audience = personas.names.join(', ');
-        if (personas.names.length > 1) {
+        const many = personas.names.length > 1;
+        if (many && found.who.name === 'persona') problems.push('With more than one persona, call the section "## Personas".');
+        if (!many && found.who.name === 'personas') problems.push('With one persona, call the section "## Persona".');
+        if (many) {
           warnings.push(`The epic covers ${personas.names.length} personas (${audience}). Recommend one epic per persona, and ask the user before splitting it.`);
           const groups = criteriaGroups(criteria);
           const known = personas.names.map((n) => n.toLowerCase());

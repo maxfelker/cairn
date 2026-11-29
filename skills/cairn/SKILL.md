@@ -237,7 +237,7 @@ CAIRN_DRAFT
 
 `structure.js` can return `warnings` with `ok: true` when a draft seems
 written for the people building the product rather than its users. A warning
-never blocks saving. Reread the line against the epic's `## Personas`. Reword it if
+never blocks saving. Reread the line against the epic's persona section. Reword it if
 it drifted into engineering concerns, such as "make it easier for developers"
 on a product that is not for developers. Keep it if that persona really is the
 user. Tell the user about any warning you kept.
@@ -252,31 +252,40 @@ epic").
    epic already covers the same idea, say so, and reuse its exact title, so
    saving updates that epic instead of creating a second one.
 2. **Draft the epic.** Keep it simple, clear, and human-readable, in prose.
-   It explains the why and the overarching what. It may cover more than one
-   persona or outcome. Use these sections, in this order:
-   - `# <title>`: a short name for the outcome.
-   - `## Why`: why this matters.
-   - `## Personas`: who benefits, and their jobs to be done as short verb
+   It explains the problem and what solving it looks like. Use these
+   sections, in this order:
+   - `# <title>`: the outcome that solves the problem, such as "Store
+     managers can approve refunds that sales associates cannot issue". Name
+     one outcome, with no "and", "but", or "or".
+   - `## Understanding the problem`: the real issue, in plain human terms.
+     Say what goes wrong today and for whom, such as "A refund needs a
+     store manager's approval, so a sales associate cannot finish one
+     alone". Name the concrete situations, not abstractions like
+     "oversight".
+   - `## What success looks like`: how the problem is solved, and what is
+     included. Write a short paragraph. When the solution has more than
+     one part, list the parts as bullets.
+   - `## Persona`: who benefits, and their jobs to be done as short verb
      phrases, such as "Complete in-person sales". Aim for one persona per
      epic. For one persona, write a short paragraph that names them, then
-     a bulleted list of their jobs. For more than one, use a table with the
-     columns `Persona` and `Jobs to be done`, one row per persona.
-   - `## In scope`, then `## Out of scope`.
-   - `## What success looks like`.
-   - `## Acceptance Criteria`: always last. List the feature-level
-     capabilities that must exist for the epic to be complete, as a
-     numbered list: `1. A <persona> can <do or perceive something>`.
-     Aim for eight or fewer. With more than one persona, keep it one
-     numbered list, grouped under a `### <persona>` heading for each row
-     of the table. Number across the groups, so each criterion keeps one
-     number.
+     a bulleted list of their jobs. For more than one, call the section
+     `## Personas` and use a table with the columns `Persona` and `Jobs to
+     be done`, one row per persona.
+   - `## Acceptance Criteria`: the feature-level capabilities that must
+     exist for the epic to be complete, as a numbered list:
+     `1. A <persona> can <do or perceive something>`. Aim for eight or
+     fewer. With more than one persona, keep it one numbered list, grouped
+     under a `### <persona>` heading for each row of the table. Number
+     across the groups, so each criterion keeps one number.
+   - `## Out of scope`: always last. What this epic does not do, and any
+     decisions left open for later.
 
    A persona is someone or something that experiences the capability: a
    customer, a player, a reviewer, an enemy AI. Each criterion is something
    that persona gains, never technology for its own sake. Never name a
    system, component, or foundation as a criterion. The people building the
    product are a persona only when the product is for them, as with a
-   developer tool, and then `## Personas` must list them.
+   developer tool, and then the persona section must name them.
    Use only what the user said, plus reasonable inferences. If you can't
    tell who the work is for, or what success means, ask one short question
    before drafting.
@@ -288,13 +297,14 @@ epic").
    Claude Code, `AskUserQuestion`). Make "One epic per persona" the first,
    recommended option, and list each proposed epic with its number of
    criteria. Make "Keep one epic" the other option. Never split without
-   asking. On a split, draft one epic per persona. Each has a Personas
-   paragraph with its bulleted jobs, and that persona's criteria. Rewrite the shared why,
-   scope, and success for that persona. Check each draft again.
+   asking. On a split, draft one epic per persona. Each has a `## Persona`
+   paragraph with its bulleted jobs, and that persona's criteria. Rewrite
+   the problem and success for that persona. Check each draft again.
 5. **Save it.** Pipe each draft to the provider's
    `save-item --kind epic --file -`. This checks access, creates the epic
    (or updates the open one with the same title), and makes sure the kind
-   exists in the provider.
+   exists in the provider. To rename an existing epic, add `--id <epic>`,
+   so the item is updated instead of duplicated.
 6. **Reply briefly.** Give each link, whether the epic was created or
    updated, and its acceptance criteria in one line each. Suggest breaking
    it into features as the next step.
@@ -324,7 +334,7 @@ whoever experiences it.
      a system instead of an action, split it.
    - **A persona is someone or something that directly experiences the
      capability:** a customer, a player, an enemy AI, or a surface they
-     perceive. Take personas from the epic's `## Personas`. Developers
+     perceive. Take personas from the epic's persona section. Developers
      are a persona only when the epic is for developers. Most products are
      not, but a developer tool is.
    - **The capability is the goal, never the technology.** Reject a feature
@@ -347,7 +357,7 @@ whoever experiences it.
    numbered list of the tasks needed to deliver it, with any substrate
    tasks first.
    Pipe each draft to `structure.js feature - --for "<persona names>"`,
-   using the names in the epic's `## Personas`, and fix every problem.
+   using the names in the epic's persona section, and fix every problem.
 4. **Save each feature.** Pipe it to
    `save-item --kind feature --parent <epic> --file -`. This creates and
    links a new feature, or updates the existing one with that title.
@@ -450,7 +460,7 @@ capability: concrete engineering steps a person or an agent can pick up.
    says to reference an item. Keep the rest of the feature as it is,
    including its title. Check it with
    `structure.js feature - --for "<persona names>"`, using the names in the
-   parent epic's `## Personas` (read it with `get-item`), and save it with
+   parent epic's persona section (read it with `get-item`), and save it with
    `save-item --kind feature`, adding `--parent <parent>` when `get-item`
    reported one.
 9. **Reply briefly.** List the tasks in order as references, marking each as
