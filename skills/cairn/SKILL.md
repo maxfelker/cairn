@@ -256,16 +256,20 @@ epic").
    persona or outcome. Use these sections, in this order:
    - `# <title>`: a short name for the outcome.
    - `## Why`: why this matters.
-   - `## Personas`: a table with the columns `Persona` and `Jobs to be done`,
-     with one row per persona. List each persona's jobs as short verb
-     phrases, such as "Complete in-person sales, process eligible returns".
-     Aim for one persona per epic.
+   - `## Personas`: who benefits, and their jobs to be done as short verb
+     phrases, such as "Complete in-person sales". Aim for one persona per
+     epic. For one persona, write a short paragraph that names them, then
+     a bulleted list of their jobs. For more than one, use a table with the
+     columns `Persona` and `Jobs to be done`, one row per persona.
    - `## In scope`, then `## Out of scope`.
    - `## What success looks like`.
    - `## Acceptance Criteria`: always last. List the feature-level
      capabilities that must exist for the epic to be complete, as a
      numbered list: `1. A <persona> can <do or perceive something>`.
-     Aim for eight or fewer.
+     Aim for eight or fewer. With more than one persona, keep it one
+     numbered list, grouped under a `### <persona>` heading for each row
+     of the table. Number across the groups, so each criterion keeps one
+     number.
 
    A persona is someone or something that experiences the capability: a
    customer, a player, a reviewer, an enemy AI. Each criterion is something
@@ -284,8 +288,8 @@ epic").
    Claude Code, `AskUserQuestion`). Make "One epic per persona" the first,
    recommended option, and list each proposed epic with its number of
    criteria. Make "Keep one epic" the other option. Never split without
-   asking. On a split, draft one epic per persona. Each has a one-row
-   Personas table and that persona's criteria. Rewrite the shared why,
+   asking. On a split, draft one epic per persona. Each has a Personas
+   paragraph with its bulleted jobs, and that persona's criteria. Rewrite the shared why,
    scope, and success for that persona. Check each draft again.
 5. **Save it.** Pipe each draft to the provider's
    `save-item --kind epic --file -`. This checks access, creates the epic

@@ -118,21 +118,33 @@ function tableCells(line) {
   return row.replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
 }
 
-// Read a Personas table: a "Persona" column, then "Jobs to be done".
-function personaTable(section) {
+// Read the Personas section. One persona is a paragraph that names them,
+// then a bulleted list of their jobs to be done. More than one is a table
+// with the columns "Persona" and "Jobs to be done".
+const ONE_PERSONA = 'With one persona, write a short paragraph that names them, then their jobs to be done as a bulleted list.';
+function readPersonas(section) {
   const rows = section.lines.map(tableCells).filter(Boolean);
-  const header = rows[0] ? rows[0].map((c) => c.toLowerCase()) : [];
+  if (rows.length === 0) {
+    const prose = section.lines.filter((l) => l.trim() !== '' && !/^\s*([-*]|\d+[.)])\s/.test(l));
+    const jobs = section.lines.filter((l) => /^\s*[-*]\s+\S/.test(l));
+    if (prose.length === 0 || jobs.length === 0) return { problem: ONE_PERSONA };
+    return { names: [prose.join(' ').trim()] };
+  }
+  const header = rows[0].map((c) => c.toLowerCase());
   if (header.length !== 2 || header[0] !== 'persona' || header[1] !== 'jobs to be done') {
-    return { problem: 'The "Personas" section must be a table with the columns "Persona" and "Jobs to be done".' };
+    return { problem: 'The "Personas" table must have the columns "Persona" and "Jobs to be done".' };
   }
   const people = rows.slice(2).filter((r) => r.some((c) => c !== ''));
-  if (people.length === 0) {
-    return { problem: 'The "Personas" table has no rows. Add one row for each persona.' };
-  }
   if (people.some((r) => r.length !== 2 || !r[0] || !r[1])) {
     return { problem: 'Each row of the "Personas" table needs a persona and its jobs to be done.' };
   }
-  return { names: people.map((r) => r[0]).join(', '), count: people.length };
+  if (people.length < 2) return { problem: `The "Personas" table is for more than one persona. ${ONE_PERSONA}` };
+  return { names: people.map((r) => r[0]) };
+}
+
+// The "### <persona>" group headings in a multi-persona epic's criteria.
+function criteriaGroups(section) {
+  return section.lines.map((l) => /^###\s+(.+?)\s*#*\s*$/.exec(l)).filter(Boolean).map((m) => m[1]);
 }
 
 // Items of a list, numbered or bulleted, with or without a checkbox.
@@ -286,12 +298,20 @@ function checkEpic(text) {
     }
     let audience = found.who ? found.who.lines.join('\n') : '';
     if (found.who && found.who.name === 'personas' && audience.trim()) {
-      const table = personaTable(found.who);
-      if (table.problem) problems.push(table.problem);
+      const personas = readPersonas(found.who);
+      if (personas.problem) problems.push(personas.problem);
       else {
-        audience = table.names;
-        if (table.count > 1) {
-          warnings.push(`The epic covers ${table.count} personas (${table.names}). Recommend one epic per persona, and ask the user before splitting it.`);
+        audience = personas.names.join(', ');
+        if (personas.names.length > 1) {
+          warnings.push(`The epic covers ${personas.names.length} personas (${audience}). Recommend one epic per persona, and ask the user before splitting it.`);
+          const groups = criteriaGroups(criteria);
+          const known = personas.names.map((n) => n.toLowerCase());
+          if (groups.length === 0) {
+            problems.push('With more than one persona, group the acceptance criteria under a "### <persona>" heading for each persona.');
+          }
+          for (const group of groups.filter((g) => !known.includes(g.toLowerCase()))) {
+            warnings.push(`The criteria group "${group}" is not a persona in the "Personas" table.`);
+          }
         }
       }
     }

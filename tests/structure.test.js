@@ -22,9 +22,10 @@ Settlements run short of food while others hoard it, and players quit when they 
 
 ## Personas
 
-| Persona | Jobs to be done |
-|---|---|
-| Players who manage more than one settlement. | Rescue a starving settlement, move resources between settlements |
+Players who manage more than one settlement.
+
+- Rescue a starving settlement
+- Move resources between settlements
 
 ## In scope
 
@@ -71,26 +72,66 @@ test('an epic written before the Personas table still passes', () => {
   assert.equal(checkEpic(legacy).ok, true);
 });
 
-test('personas must be a table of jobs to be done', () => {
-  const table = /\| Persona \|[\s\S]*?settlements \|/;
-  const cases = {
-    'Players who manage settlements.': /must be a table/,
-    '| Persona | Goal |\n|---|---|\n| Player | Trade |': /must be a table/,
-    '| Persona | Jobs to be done |\n|---|---|': /has no rows/,
-    '| Persona | Jobs to be done |\n|---|---|\n| Player | |': /needs a persona and its jobs/,
-  };
-  for (const [section, want] of Object.entries(cases)) {
-    assert.match(problemsFor(GOOD.replace(table, section)), want, section);
-  }
-  const mixedCase = GOOD.replace('| Persona | Jobs to be done |', '| persona | Jobs To Be Done |');
-  assert.equal(checkEpic(mixedCase).ok, true);
+// The same epic for two personas: a table, and criteria grouped by persona.
+const MULTI = GOOD
+  .replace(/## Personas\n[\s\S]*?\n## In scope/, `## Personas
+
+| Persona | Jobs to be done |
+|---|---|
+| Player | Rescue a starving settlement, move resources between settlements |
+| Raider | Intercept caravans |
+
+## In scope`)
+  .replace(/## Acceptance Criteria\n[\s\S]*$/, `## Acceptance Criteria
+
+### Player
+
+1. A player can open a trade panel between two settlements
+2. A player can see a caravan travel along the road
+
+### Raider
+
+3. An enemy raider can intercept a caravan
+`);
+
+test('one persona is a paragraph and a bulleted list of jobs', () => {
+  const personas = /## Personas\n[\s\S]*?\n## In scope/;
+  const withPersonas = (body) => GOOD.replace(personas, `## Personas\n\n${body}\n\n## In scope`);
+  assert.match(problemsFor(withPersonas('Players who manage settlements.')), /a bulleted list/, 'no jobs');
+  assert.match(problemsFor(withPersonas('- Rescue a settlement')), /a short paragraph that names them/, 'no paragraph');
+  assert.match(problemsFor(withPersonas('| Persona | Jobs to be done |\n|---|---|\n| Player | Trade |')), /table is for more than one persona/);
 });
 
-test('only the persona column decides who the users are', () => {
-  const text = GOOD
+test('more than one persona is a table of jobs to be done', () => {
+  assert.equal(checkEpic(MULTI).ok, true);
+  const table = /\| Persona \|[\s\S]*?caravans \|/;
+  const cases = {
+    '| Persona | Goal |\n|---|---|\n| Player | Trade |\n| Raider | Raid |': /columns "Persona" and "Jobs to be done"/,
+    '| Persona | Jobs to be done |\n|---|---|\n| Player | |\n| Raider | Raid |': /needs a persona and its jobs/,
+  };
+  for (const [section, want] of Object.entries(cases)) {
+    assert.match(problemsFor(MULTI.replace(table, section)), want, section);
+  }
+  assert.equal(checkEpic(MULTI.replace('| Persona | Jobs to be done |', '| persona | Jobs To Be Done |')).ok, true);
+});
+
+test('a multi-persona epic groups its criteria by persona', () => {
+  assert.match(problemsFor(MULTI.replace(/### .*\n\n/g, '')), /group the acceptance criteria under a "### <persona>" heading/);
+  const stray = checkEpic(MULTI.replace('### Raider', '### Bandit'));
+  assert.equal(stray.ok, true, 'an unknown group only warns');
+  assert.match(stray.warnings.join('\n'), /group "Bandit" is not a persona/);
+  assert.equal(checkEpic(MULTI.replace('### player', '### PLAYER')).ok, true);
+});
+
+test('only the persona names decide who the users are', () => {
+  const text = MULTI
     .replace('Rescue a starving settlement', 'Report bugs to developers')
+    .replace('2. A player can see a caravan travel along the road', '2. A developer can publish a mod');
+  assert.match(checkEpic(text).warnings.join('\n'), /mentions "developer"/);
+  const single = GOOD
+    .replace('- Rescue a starving settlement', '- Report bugs to developers')
     .replace('1. A player can see a caravan travel along the road', '1. A developer can publish a mod');
-  assert.match(checkEpic(text).warnings[0], /mentions "developer"/);
+  assert.match(checkEpic(single).warnings[0], /mentions "developer"/, 'a job in the list does not count');
 });
 
 test('a missing title is reported', () => {
@@ -292,13 +333,9 @@ test('acceptance criteria are a numbered list, not a checklist', () => {
 });
 
 test('an epic for more than one persona recommends a split, without blocking', () => {
-  const two = GOOD.replace(
-    '| Players who manage more than one settlement. |',
-    '| Raiders | Intercept caravans |\n| Players who manage more than one settlement. |',
-  );
-  const result = checkEpic(two);
+  const result = checkEpic(MULTI);
   assert.equal(result.ok, true);
-  assert.match(result.warnings.join('\n'), /covers 2 personas \(Raiders, Players who manage more than one settlement\.\)\. Recommend one epic per persona/);
+  assert.match(result.warnings.join('\n'), /covers 2 personas \(Player, Raider\)\. Recommend one epic per persona/);
   assert.equal(checkEpic(GOOD).warnings, undefined, 'one persona needs no split');
 });
 
