@@ -740,25 +740,27 @@ notes, and publishes only after the developer says yes.
    `main` commit it will tag, with its checks. If the repository records
    its version in a file, such as `package.json` or a plugin manifest, and
    that file does not say the new version, say so: the release will not
-   change it. Then wait for an explicit yes. A yes to an earlier version
-   or other notes does not count.
+   change it. Name the epics that will get the release comment in step
+   7. Then wait for an explicit yes. A yes to an earlier version or other
+   notes does not count.
 6. **Publish on a yes.** Pipe the notes to
    `publish-release --tag <tag> --target <main.remote> --file - --approved`.
    - `TAG_EXISTS`, `MAIN_MISMATCH`, or `CHECKS_FAILING`: report it as it
      is, with its fix. Never pick another tag or target to get around it.
      Run `list-changes` again before proposing anything new.
-7. **Link the release.** Comment on each feature in `items`, and on each
-   epic that is the `parent` of one of them, with
-   `comment --on <id> --key release-<tag> --file -`. Keep it to one line
-   and one sentence:
+7. **Link the release.** Comment once on each epic that is the `parent`
+   of a feature in `items`, with
+   `comment --on <epic> --key release-<tag> --file -`. Do not comment on
+   the features: the notes already list them. A feature with no parent
+   gets no comment. Keep it to one line and one sentence:
 
    ```
    **Released in <tag>:** <release url>
 
-   <What this item gained in the release, in one sentence.>
+   <What this epic gained in the release, in one sentence.>
    ```
 
-8. **Reply** with the link to the release, and the items you commented on.
+8. **Reply** with the link to the release, and the epics you commented on.
 
 ### Work on an item
 
