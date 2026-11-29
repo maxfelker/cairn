@@ -170,19 +170,20 @@ function bulleted(section) {
 // the user can decide, so these warn.
 const MAX_EPIC_CRITERIA = 8;
 
+// Feature sections, in reading order: what success looks like, then the
+// tasks that deliver it. "Expected behavior" is the earlier name for success.
 const FEATURE_SECTIONS = [
-  { key: 'behavior', label: 'Expected behavior', names: ['expected behavior', 'expected behaviour', 'behavior', 'behaviour'] },
+  { key: 'success', label: 'What success looks like', names: ['what success looks like', 'success', 'expected behavior', 'expected behaviour', 'behavior', 'behaviour'] },
   { key: 'criteria', label: 'Acceptance Criteria', names: ['acceptance criteria'] },
 ];
 
-// A feature is one capability a persona gains. Its title is the capability
-// statement, its body opens with plain prose restating it, and it lists the
-// expected behavior and its acceptance criteria (the tasks that deliver it).
-// `audience` names its epic's personas.
+// A feature is one complete capability a persona gains: when its tasks are
+// done, its change can merge and the persona can use something new. Its
+// title is the capability statement. `audience` names its epic's personas.
 function checkFeature(text, { audience = '' } = {}) {
   const problems = [];
   const warnings = [];
-  const { title, intro, sections } = parse(text);
+  const { title, sections } = parse(text);
 
   if (!title) {
     problems.push('The draft must start with a "# <title>" line.');
@@ -191,23 +192,23 @@ function checkFeature(text, { audience = '' } = {}) {
     const warning = capabilityWarning(title, 'The title', audience);
     if (warning) warnings.push(warning);
     if (problem) problems.push(problem);
-    else if (/\b(and|or)\b/i.test(title.replace(/^an?\s+.+?\s+can\s+/i, ''))) {
-      problems.push(`The title "${title}" has more than one capability ("and" or "or"). Split it into separate features.`);
+    else if (CONJUNCTION.test(title.replace(/^an?\s+.+?\s+can\s+/i, ''))) {
+      problems.push(`The title "${title}" has more than one capability ("${CONJUNCTION.exec(title.replace(/^an?\s+.+?\s+can\s+/i, ''))[0]}"). Name one capability, or split it into separate features.`);
     }
-  }
-
-  if (!intro.some((l) => l.trim() !== '' && !/^\s*([-*]|\d+\.)\s/.test(l))) {
-    problems.push('Start the body with plain prose that restates the capability, before any heading.');
   }
 
   const found = {};
   for (const want of FEATURE_SECTIONS) {
     const section = sections.find((sec) => want.names.includes(sec.name));
-    if (!section) problems.push(`Missing the "${want.label}" section. Add a "## ${want.label}" heading.`);
-    else found[want.key] = section;
+    if (section) found[want.key] = section;
+    else problems.push(`Missing the "${want.label}" section. Add a "## ${want.label}" heading.`);
   }
-  if (found.behavior && !found.behavior.lines.some((l) => l.trim() !== '')) {
-    problems.push('The "Expected behavior" section is empty. Describe what the persona sees when it works.');
+  if (found.success && !found.success.lines.some((l) => l.trim() !== '')) {
+    problems.push(`The "${found.success.heading}" section is empty. Describe what the persona sees when it works.`);
+  }
+  const order = FEATURE_SECTIONS.filter((w) => found[w.key]).map((w) => sections.indexOf(found[w.key]));
+  if (order.some((at, i) => i > 0 && at < order[i - 1])) {
+    problems.push(`Put the sections in this order: ${FEATURE_SECTIONS.map((w) => `"${w.label}"`).join(', ')}.`);
   }
   if (found.criteria) {
     if (listItems(found.criteria).length === 0) {
