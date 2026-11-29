@@ -6,7 +6,12 @@
 //
 //   node architecture.js status <get-item.json>   (use - for stdin)
 //     exit 0  {"ok": true, "status": "missing"|"stale"|"current", "reason",
-//              "features", "uncovered", "renamed", "covers", "comment"}
+//              "features", "uncovered", "renamed", "covers", "comment",
+//              "replies"}
+//     The newest architecture comment is the current version.
+//     "replies" are the comments posted on the epic after the architecture,
+//     oldest first. They often answer its open questions, from the terminal
+//     (posted by Cairn) or written on the epic by a person.
 //     exit 1  the get-item result itself, when it was a failure
 //   node architecture.js check <draft.md>          (use - for stdin)
 //     exit 0  {"ok": true}
@@ -72,7 +77,8 @@ function status({ comments = [], children = [] }) {
   const features = open.map((c) => ({ id: c.id, title: c.title }));
   const covers = coversLine(features);
   const ref = (f) => `#${f.id} "${f.title}"`;
-  const found = comments.find((c) => lines(c.body).some((l) => l.trim() === MARKER));
+  // The newest version is the architecture. Earlier versions stay as history.
+  const found = comments.filter((c) => lines(c.body).some((l) => l.trim() === MARKER)).pop();
   const base = { ok: true, features, covers };
 
   if (!found) {
@@ -82,14 +88,16 @@ function status({ comments = [], children = [] }) {
   const uncovered = features.filter((f) => !listed.has(f.id));
   const renamed = features.filter((f) => listed.has(f.id) && listed.get(f.id) !== titleHash(f.title));
   const comment = { body: found.body };
+  const replies = comments.slice(comments.indexOf(found) + 1)
+    .map((c) => ({ id: c.id, author: c.author, body: c.body, url: c.url, at: c.at, cairn: Boolean(c.cairn) }));
 
   if (uncovered.length || renamed.length) {
     const parts = [];
     if (uncovered.length) parts.push(`it does not cover ${uncovered.map(ref).join(', ')}`);
     if (renamed.length) parts.push(`${renamed.map(ref).join(', ')} ${renamed.length === 1 ? 'was' : 'were'} renamed since it was written`);
-    return { ...base, status: 'stale', reason: `The architecture is stale: ${parts.join(', and ')}.`, uncovered, renamed, comment };
+    return { ...base, status: 'stale', reason: `The architecture is stale: ${parts.join(', and ')}.`, uncovered, renamed, comment, replies };
   }
-  return { ...base, status: 'current', reason: `The architecture covers every open feature (${features.length}).`, uncovered: [], renamed: [], comment };
+  return { ...base, status: 'current', reason: `The architecture covers every open feature (${features.length}).`, uncovered: [], renamed: [], comment, replies };
 }
 
 function normalize(heading) {
@@ -117,6 +125,15 @@ function check(text) {
       problems.push(`Missing the "${want.label}" section. Add a "## ${want.label}" heading.`);
     } else if (!section.lines.some((l) => l.trim() !== '' && !COVERS.test(l.trim()))) {
       problems.push(`The "${section.heading}" section is empty. Write "None" if there is nothing to say.`);
+    }
+  }
+  // Open questions are numbered, so an answer can name its question.
+  const questions = sections.find((s) => SECTIONS[5].names.includes(s.name));
+  if (questions) {
+    const text = questions.lines.filter((l) => l.trim() !== '' && !COVERS.test(l.trim()));
+    const none = text.length === 1 && /^none\.?$/i.test(text[0].trim());
+    if (text.length && !none && (!text.some((l) => /^\d+[.)]\s+\S/.test(l)) || text.some((l) => /^\s*[-*]\s/.test(l)))) {
+      problems.push('List the open questions as a numbered list, such as "1. …", or write "None".');
     }
   }
   const covers = lines(text).filter((l) => COVERS.test(l.trim()));

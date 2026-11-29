@@ -26,7 +26,7 @@ contract. A new provider is done when it passes.
 | `auth` | Is the user logged in with the provider's own tool? | `login` |
 | `access [--for <action>]` | What may the user do on the target? | `permission`, `allowed` (the actions the user may take) |
 | `check` | All of the above, for the setup check | `target`, `auth`, `access` (each a full result) |
-| `comment --on <id> --file <text\|-> [--key <key>]` | Comment on an item as Cairn. With a key, update Cairn's earlier comment with that key instead of adding another | `comment` (`id`, `url`), `created`, `changed` |
+| `comment --on <id> --file <text\|-> [--key <key>]` | Comment on an item as Cairn. Never edits a posted comment. With a key, new text posts a new version that links to the latest one with that key, and identical text posts nothing | `comment` (`id`, `url`), `replaces` (the earlier version, or null), `created`, `changed` |
 | `find-item --query <text>` | Which item does the user mean? A reference (`42`, `#42`) or a link to an item in this target is one exact match. A link elsewhere is `NOT_THIS_PROVIDER`. Plain text matches open item titles by shared words | `matches` (each `id`, `title`, `kind`, `state`, `url`; best first, up to 5), `exact` (true when there is one clear match, and then the only one listed) |
 | `get-item --id <id>` | What does this item say, and what is under it? | `item` (`id`, `url`, `title`, `kind`, `state`, `body`, `images`, `parent` or null), `comments` (`id`, `author`, `body`, `url`, `at`, `cairn`, `images`), `children` (`id`, `title`, `kind`, `state`), `changes` (`id`, `url`, `state`: `merged`, `open`, or `closed`): the changes that close it |
 | `list-items --kind <kind>` | Which open items of this kind exist? | `items` (each `id`, `url`, `title`) |
@@ -141,7 +141,8 @@ minutes after it is read, so download right after reading.
 
 Every Cairn comment ends with a hidden marker, `<!-- cairn -->`, or
 `<!-- cairn key=<key> -->` with a key. That is how people and tools tell
-Cairn's comments apart, and how a keyed comment is found again to update.
+Cairn's comments apart, and how the latest version of a keyed comment is
+found. Cairn never edits a comment it posted.
 
 ## Kinds
 

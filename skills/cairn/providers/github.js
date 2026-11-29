@@ -567,6 +567,21 @@ function marker(key) {
   return key ? `<!-- cairn key=${key} -->` : '<!-- cairn -->';
 }
 
+// The line a new version of a keyed comment adds, linking the one before.
+const replacesLine = (url) => `_Replaces an [earlier version](${url})._`;
+const REPLACES_LINE = /^_Replaces an \[earlier version\]\(\S+\)\._$/;
+
+// The draft a Cairn comment was posted from: its body without the marker
+// and the replaces line that Cairn adds.
+function draftOf(body) {
+  const keep = (body || '').split('\n').filter((l) => !MARKER_LINE.test(l.trim()) && !REPLACES_LINE.test(l.trim()));
+  return keep.join('\n').trim();
+}
+
+// Comment on an item. Cairn never edits a posted comment, so people and
+// agents who replied to it keep their context. With a key, a re-run with
+// new text posts a new version that links to the latest one; identical
+// text posts nothing.
 function comment({ exec = run, cwd, id, file, key } = {}) {
   const body = readBody(file);
   if (!body.ok) return body;
@@ -586,24 +601,22 @@ function comment({ exec = run, cwd, id, file, key } = {}) {
   }
 
   const mark = marker(key);
-  const text = `${body.text}\n\n${mark}`;
 
-  let existing = null;
+  let latest = null;
   if (key) {
     const list = apiList(ctx, `repos/${repo}/issues/${id}/comments?per_page=100`);
     if (!list.ok) return failed(list, `reading comments on #${id}`);
-    existing = list.data.find((c) => (c.body || '').split('\n').some((line) => line.trim() === mark)) || null;
+    latest = list.data.filter((c) => (c.body || '').split('\n').some((line) => line.trim() === mark)).pop() || null;
   }
 
   const toComment = (c) => ({ id: String(c.id), url: c.html_url });
-  if (existing && existing.body === text) {
-    return { ok: true, provider: PROVIDER, comment: toComment(existing), created: false, changed: false };
+  if (latest && draftOf(latest.body) === body.text.trim()) {
+    return { ok: true, provider: PROVIDER, comment: toComment(latest), created: false, changed: false, replaces: null };
   }
-  const res = existing
-    ? api(ctx, ['-X', 'PATCH', `repos/${repo}/issues/comments/${existing.id}`], { body: text })
-    : api(ctx, ['-X', 'POST', `repos/${repo}/issues/${id}/comments`], { body: text });
-  if (!res.ok) return failed(res, existing ? `updating a comment on #${id}` : `commenting on #${id}`);
-  return { ok: true, provider: PROVIDER, comment: toComment(res.data), created: !existing, changed: true };
+  const text = latest ? `${body.text}\n\n${replacesLine(latest.html_url)}\n\n${mark}` : `${body.text}\n\n${mark}`;
+  const res = api(ctx, ['-X', 'POST', `repos/${repo}/issues/${id}/comments`], { body: text });
+  if (!res.ok) return failed(res, `commenting on #${id}`);
+  return { ok: true, provider: PROVIDER, comment: toComment(res.data), created: true, changed: true, replaces: latest ? toComment(latest) : null };
 }
 
 function commentArgs(args) {

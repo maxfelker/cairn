@@ -154,6 +154,12 @@ Not this, which hides the result and reads like a form:
   every problem, then post it with `comment --on <id> --file -`. The
   adapter adds Cairn's marker. The check finds a missing kind, a labeled
   line, and a long sentence. The rest of this section is yours to follow.
+- **Add, never rewrite.** Do not edit a comment after it is posted, or
+  change what it said. Post a new comment instead, so the history reads in
+  order. Teammates and other agents reply to what a comment said, and
+  their replies must keep making sense. A keyed comment follows the same
+  rule: re-running it posts a new version that links to the one it
+  replaces, and identical text posts nothing.
 - **Do not post progress.** There is no progress comment. Commits, the
   change, and closed items show the work as it happens. Cairn reports
   progress once for each feature, in the feature-completed summary.
@@ -398,7 +404,10 @@ anyone can read and that later steps build on.
    `architecture.js status -`. It says whether an architecture is
    `missing`, `stale` (and which features it misses or that were renamed),
    or `current`, and gives the `covers` line for the current features. When
-   updating, start from the existing comment it returns.
+   updating, start from the existing comment it returns. Read its
+   `replies` too: comments posted after the architecture, often answers to
+   its open questions. When the architecture must be rewritten for new or
+   renamed features, carry every answer into its decisions.
 3. **Read the code.** Look at the parts of the repository the features
    touch: what exists to reuse, where new code belongs, and what several
    features would otherwise build twice.
@@ -411,18 +420,35 @@ anyone can read and that later steps build on.
    - `## Build order`: the open features in the order to build them, each
      with what it depends on.
    - `## Trade-offs`: what was considered and given up.
-   - `## Open questions`: anything unclear, or "None". When features
-     conflict, ask the user instead of choosing silently.
+   - `## Open questions`: anything unclear, as a numbered list, or
+     "None". Number them so an answer can name its question. When features
+     conflict, ask the user instead of choosing silently. Answers come in
+     later comments on the epic, never by editing this one.
 
    Refer to items in the provider's short form. Paste the `covers` line
    from step 2, unchanged, as the last line. Pipe the draft to
    `architecture.js check -`, and fix every problem.
 5. **Post it.** Pipe the draft to
-   `comment --on <epic> --key architecture --file -`. The key makes a
-   re-run update the same comment instead of adding a second.
-6. **Reply briefly** with the link, the build order in one line, and any
-   open questions. Suggest breaking the first feature in the build order
-   into tasks as the next step.
+   `comment --on <epic> --key architecture --file -`. A re-run with new
+   text posts a new version that links to the one it replaces. The newest
+   version is the architecture. When it replaces one, open it with a
+   sentence on what changed and why.
+6. **Ask the open questions.** Ask each one with your question tool when
+   you have one (in Claude Code, `AskUserQuestion`, up to four questions
+   at a time). Give your recommended answer as the first option, marked
+   "(Recommended)", and one or two real alternatives. The tool adds a
+   write-in option. The user can also skip a question and answer later on
+   the epic. Then post the answers on the epic as a new `**Decision:**`
+   comment, without a key. Its first line says which open questions are
+   answered. List each one by its number, with the question in a few words
+   and the answer in the user's words. Say which questions are still open.
+   Check it with `structure.js comment -` first. Do not edit the
+   architecture comment: the answers comment is the record, and later
+   steps read the two together.
+7. **Reply briefly** with the link, the build order in one line, and any
+   questions still open. Say that the user can answer them in a comment on
+   the epic. Suggest breaking the first feature in the build order into
+   tasks as the next step.
 
 ### Break a feature into tasks
 
@@ -437,10 +463,17 @@ capability: concrete engineering steps a person or an agent can pick up.
    `get-item --id <epic>` and pipe it to `architecture.js status -`.
    - `missing` or `stale`: say so with its `reason`, offer **Record an
      epic's architecture**, and stop. Do not create tasks.
-   - `current`: read the architecture comment it returns. Plan the tasks
-     from it: build the shared foundation it assigns to this feature, and
-     do not repeat foundation an earlier feature in the build order owns.
-     Depend on that work instead.
+   - `current`: read the architecture comment it returns, and its
+     `replies`. Plan the tasks from both: build the shared foundation it
+     assigns to this feature, and do not repeat foundation an earlier
+     feature in the build order owns. Depend on that work instead.
+   - **Answers come first.** A reply that answers an open question, from
+     the terminal or written on the epic, overrides the architecture. Do
+     not edit the architecture to match. Name the answer, with a link to
+     its comment, in the task it shapes, under `## Implementation
+     guidance`.
+   - If an open question this feature depends on is still unanswered, ask
+     it before planning, as in "Record an epic's architecture".
 
    A feature with no parent epic has no architecture. Plan it on its own.
 3. **Decide whether to split it.**
@@ -579,10 +612,12 @@ answer, and merges only after the developer says yes.
 4. **Give the verdict.** The change is ready when every criterion is met
    and nothing in step 3 blocks it. Otherwise list exactly what remains,
    one line each, with what would fix it.
-5. **Post it on the change.** Pipe the summary to
-   `comment --on <change> --key readiness --file -`. The key makes a
-   re-run update the same comment instead of adding another. Use this
-   shape:
+5. **Post it on the change, when the verdict changed.** Find the latest
+   readiness comment in the change's `comments`. If its first line is the
+   same as the new verdict's first line, do not post: tell the user the
+   verdict instead. Otherwise pipe the summary to
+   `comment --on <change> --key readiness --file -`, which adds a new
+   version linked to the earlier one. Use this shape:
 
    ```
    **Ready to merge.** <or> **Not ready to merge:** <how many> things remain.
@@ -629,7 +664,7 @@ then reads as a running record of shipped capabilities.
    is not complete, list what is still open, and stop without commenting.
 3. **Post the summary on the parent.** Pipe it to
    `comment --on <parent> --key feature-complete-<feature id> --file -`. The
-   key makes a re-run update the same comment instead of adding a second.
+   key keeps a re-run with the same text from posting twice.
    Keep it simple and small, in exactly this shape:
 
    ```
