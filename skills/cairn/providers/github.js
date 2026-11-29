@@ -650,12 +650,21 @@ function remoteHead(ctx, remote, branch) {
   return { ok: true, sha: r.stdout.trim().split(/\s+/)[0] || null };
 }
 
+// The branch name for an item: its kind and number, then a short name for
+// the work, such as `feature-109/epic-comment-only`. The item reference is
+// always the part before the `/`, so a tool can read it back.
+function branchName(kind, id, name) {
+  return `${kind || 'item'}-${id}/${name}`;
+}
+
 // Start the work on an item, or go back to it: one branch per item, made
 // from the latest base branch. The branch is linked to the item, which
 // makes GitHub close the item when the pull request merges. With `partial`,
-// the change delivers only part of the item, so the branch is plain and
-// named `<id>-<partial>`. A dirty working tree is refused, never stashed.
-function startChange({ exec = run, cwd, id, partial } = {}) {
+// the change delivers only part of the item, so the branch is plain. A new
+// branch needs `name`. Branches with the old names, `<id>-<title>` and
+// `<id>-<name>`, are still found. A dirty working tree is refused, never
+// stashed.
+function startChange({ exec = run, cwd, id, name, partial = false } = {}) {
   const t = target({ exec, cwd });
   if (!t.ok) return t;
   const repo = t.target;
@@ -675,8 +684,14 @@ function startChange({ exec = run, cwd, id, partial } = {}) {
 
   // The branch this item already has, if any.
   let branch = null;
+  const named = name ? branchName(kindOf(issue.data), id, name) : null;
   if (partial) {
-    branch = `${id}-${partial}`;
+    if (!name) return nameNeeded(id);
+    branch = named;
+    // A partial branch made before the current naming.
+    const legacy = `${id}-${name}`;
+    const has = (b) => git(ctx, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`]).ok || git(ctx, ['ls-remote', '--exit-code', '--heads', t.remote, `refs/heads/${b}`]).ok;
+    if (!has(branch) && has(legacy)) branch = legacy;
   } else {
     const listed = exec('gh', ['issue', 'develop', '--list', String(id), '--repo', repo], { cwd });
     if (!listed.ok) return providerError(`listing the branches linked to #${id}`, listed);
@@ -715,10 +730,15 @@ function startChange({ exec = run, cwd, id, partial } = {}) {
     return done(false);
   }
 
-  const made = exec('gh', ['issue', 'develop', String(id), '--repo', repo, '--base', BASE, '--checkout'], { cwd });
+  if (!named) return nameNeeded(id);
+  const made = exec('gh', ['issue', 'develop', String(id), '--repo', repo, '--base', BASE, '--name', named, '--checkout'], { cwd });
   if (!made.ok) return providerError(`creating a branch for #${id}`, made);
   branch = currentBranch(ctx);
   return done(true);
+}
+
+function nameNeeded(id) {
+  return fail('NAME_NEEDED', `#${id} has no branch yet, and a new branch needs a short name.`, 'Run start-change again with --name <short-name>: a few lowercase words joined by hyphens.');
 }
 
 // Push the current change branch. Never the base branch, and never with
@@ -1441,11 +1461,17 @@ function getChangeArgs(args) {
   return getChange({ id: f.id });
 }
 
+// A short name is a few lowercase words joined by hyphens.
+const SHORT_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SHORT_NAME_MAX = 40;
+
+// `--partial` takes no value here, so take it out before reading the pairs.
 function startChangeArgs(args) {
-  const f = flags(args, ['for', 'partial']);
+  const partial = args.includes('--partial');
+  const f = flags(args.filter((a) => a !== '--partial'), ['for', 'name']);
   if (!f || !/^\d+$/.test(f.for || '')) return null;
-  if (f.partial !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(f.partial)) return null;
-  return startChange({ id: f.for, partial: f.partial });
+  if (f.name !== undefined && (!SHORT_NAME.test(f.name) || f.name.length > SHORT_NAME_MAX)) return null;
+  return startChange({ id: f.for, name: f.name, partial });
 }
 
 // `--partial` takes no value here, so take it out before reading the pairs.

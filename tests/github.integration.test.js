@@ -663,51 +663,106 @@ test('start-change: a first run creates a linked branch from the latest main', (
   other.git('push', '-q', 'origin', 'main');
   const latest = other.git('rev-parse', 'HEAD').trim();
 
-  const { status, json } = gh.run('start-change', '--for', '8');
+  const { status, json } = gh.run('start-change', '--for', '8', '--name', 'zoom');
   assert.equal(status, 0, JSON.stringify(json));
-  assert.deepEqual(json, { ok: true, provider: 'github', branch: '8-players-can-zoom', created: true, linked: true });
-  assert.equal(branchOf(gh), '8-players-can-zoom');
+  assert.deepEqual(json, { ok: true, provider: 'github', branch: 'feature-8/zoom', created: true, linked: true });
+  assert.equal(branchOf(gh), 'feature-8/zoom');
   assert.equal(gh.git('rev-parse', 'HEAD').trim(), latest, 'the branch starts from the latest main');
-  assert.deepEqual(gh.state().linkedBranches, { 8: ['8-players-can-zoom'] });
+  assert.deepEqual(gh.state().linkedBranches, { 8: ['feature-8/zoom'] });
 });
 
 test('start-change: a second run reuses the branch, from main or from a fresh clone', () => {
   const gh = changeRepo();
-  gh.run('start-change', '--for', '8');
-  assert.deepEqual(gh.run('start-change', '--for', '8').json, { ok: true, provider: 'github', branch: '8-players-can-zoom', created: false, linked: true });
+  gh.run('start-change', '--for', '8', '--name', 'zoom');
+  assert.deepEqual(gh.run('start-change', '--for', '8', '--name', 'zoom').json, { ok: true, provider: 'github', branch: 'feature-8/zoom', created: false, linked: true });
 
   gh.git('checkout', '-q', 'main');
-  assert.equal(gh.run('start-change', '--for', '8').json.created, false);
-  assert.equal(branchOf(gh), '8-players-can-zoom');
+  assert.equal(gh.run('start-change', '--for', '8', '--name', 'zoom').json.created, false);
+  assert.equal(branchOf(gh), 'feature-8/zoom');
 
   // A clone that never had the branch finds it on the remote.
   gh.git('checkout', '-q', 'main');
-  gh.git('branch', '-D', '8-players-can-zoom');
-  assert.equal(gh.run('start-change', '--for', '8').json.created, false);
-  assert.equal(branchOf(gh), '8-players-can-zoom');
-  assert.deepEqual(remoteBranches(gh), ['8-players-can-zoom', 'main'], 'never a second branch');
+  gh.git('branch', '-D', 'feature-8/zoom');
+  assert.equal(gh.run('start-change', '--for', '8', '--name', 'zoom').json.created, false);
+  assert.equal(branchOf(gh), 'feature-8/zoom');
+  assert.deepEqual(remoteBranches(gh), ['feature-8/zoom', 'main'], 'never a second branch');
   assert.equal(gh.state().calls.filter((c) => c[0] === 'issue' && c[1] === 'develop' && !c.includes('--list')).length, 1);
 });
 
 test('start-change: --partial creates a plain branch and links nothing', () => {
   const gh = changeRepo();
-  const { status, json } = gh.run('start-change', '--for', '8', '--partial', 'zoom-keys');
+  const { status, json } = gh.run('start-change', '--for', '8', '--name', 'zoom-keys', '--partial');
   assert.equal(status, 0, JSON.stringify(json));
-  assert.deepEqual(json, { ok: true, provider: 'github', branch: '8-zoom-keys', created: true, linked: false });
-  assert.equal(branchOf(gh), '8-zoom-keys');
+  assert.deepEqual(json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', created: true, linked: false });
+  assert.equal(branchOf(gh), 'feature-8/zoom-keys');
   assert.deepEqual(gh.state().linkedBranches, {});
   assert.equal(gh.state().calls.some((c) => c[0] === 'issue'), false, 'no gh issue develop call');
 
   gh.git('checkout', '-q', 'main');
-  assert.equal(gh.run('start-change', '--for', '8', '--partial', 'zoom-keys').json.created, false);
-  assert.equal(branchOf(gh), '8-zoom-keys');
+  assert.equal(gh.run('start-change', '--for', '8', '--name', 'zoom-keys', '--partial').json.created, false);
+  assert.equal(branchOf(gh), 'feature-8/zoom-keys');
+});
+
+test('start-change: the branch names the item\'s kind and number, then the short name', () => {
+  const gh = changeRepo();
+  const { status, json } = gh.run('start-change', '--for', '21', '--name', 'zoom-keys');
+  assert.equal(status, 0, JSON.stringify(json));
+  assert.equal(json.branch, 'task-21/zoom-keys');
+  const develop = gh.state().calls.find((c) => c[0] === 'issue' && c[1] === 'develop' && !c.includes('--list'));
+  assert.equal(develop[develop.indexOf('--name') + 1], 'task-21/zoom-keys');
+});
+
+// Push a branch to origin from another clone, as an earlier run of Cairn did.
+function pushOldBranch(gh, name) {
+  const other = gh.other();
+  other.git('push', '-q', 'origin', `main:refs/heads/${name}`);
+}
+
+test('start-change: a linked branch with an old name is reused, and needs no short name', () => {
+  const gh = changeRepo({ linkedBranches: { 8: ['8-players-can-zoom'] } });
+  pushOldBranch(gh, '8-players-can-zoom');
+  const { status, json } = gh.run('start-change', '--for', '8');
+  assert.equal(status, 0, JSON.stringify(json));
+  assert.deepEqual(json, { ok: true, provider: 'github', branch: '8-players-can-zoom', created: false, linked: true });
+  assert.equal(branchOf(gh), '8-players-can-zoom');
+});
+
+test('start-change: a partial branch with the old name is reused', () => {
+  const gh = changeRepo();
+  pushOldBranch(gh, '8-zoom-keys');
+  const { status, json } = gh.run('start-change', '--for', '8', '--name', 'zoom-keys', '--partial');
+  assert.equal(status, 0, JSON.stringify(json));
+  assert.deepEqual(json, { ok: true, provider: 'github', branch: '8-zoom-keys', created: false, linked: false });
+  assert.deepEqual(remoteBranches(gh), ['8-zoom-keys', 'main'], 'no second branch');
+});
+
+test('start-change: a new branch without a short name fails with NAME_NEEDED and changes nothing', () => {
+  const gh = changeRepo();
+  for (const args of [[], ['--partial']]) {
+    const { status, json } = gh.run('start-change', '--for', '8', ...args);
+    assert.equal(status, 1);
+    assert.equal(json.code, 'NAME_NEEDED');
+    assert.match(json.fix, /--name/);
+  }
+  assert.equal(branchOf(gh), 'main');
+  assert.deepEqual(remoteBranches(gh), ['main']);
+  assert.deepEqual(gh.state().linkedBranches, {});
+});
+
+test('start-change: a short name that is not a few lowercase words is refused', () => {
+  const gh = changeRepo();
+  for (const name of ['Zoom', 'zoom--keys', '-zoom', 'zoom/keys', 'a'.repeat(41)]) {
+    assert.equal(gh.run('start-change', '--for', '8', '--name', name).status, 2, name);
+  }
+  assert.equal(gh.run('start-change', '--for', '8', '--partial', 'zoom-keys').status, 2, 'the old --partial <name> form');
+  assert.equal(branchOf(gh), 'main');
 });
 
 test('start-change: a dirty tree on another branch fails with DIRTY_TREE and changes nothing', () => {
   const gh = changeRepo();
   fs.writeFileSync(path.join(gh.cwd, 'notes.txt'), 'mine\n');
   fs.writeFileSync(path.join(gh.cwd, 'README.md'), '# repo\n\nedited\n');
-  const { status, json } = gh.run('start-change', '--for', '8');
+  const { status, json } = gh.run('start-change', '--for', '8', '--name', 'zoom');
   assert.equal(status, 1);
   assert.equal(json.code, 'DIRTY_TREE');
   assert.match(json.fix, /Cairn does not stash or discard/);
@@ -721,9 +776,9 @@ test('start-change: a dirty tree on another branch fails with DIRTY_TREE and cha
 
 test('start-change: a dirty tree on the item\'s own branch is allowed', () => {
   const gh = changeRepo();
-  gh.run('start-change', '--for', '8');
+  gh.run('start-change', '--for', '8', '--name', 'zoom');
   fs.writeFileSync(path.join(gh.cwd, 'zoom.js'), '// in progress\n');
-  const { status, json } = gh.run('start-change', '--for', '8');
+  const { status, json } = gh.run('start-change', '--for', '8', '--name', 'zoom');
   assert.equal(status, 0, JSON.stringify(json));
   assert.equal(json.created, false);
   assert.equal(fs.readFileSync(path.join(gh.cwd, 'zoom.js'), 'utf8'), '// in progress\n');
@@ -731,7 +786,7 @@ test('start-change: a dirty tree on the item\'s own branch is allowed', () => {
 
 test('start-change: missing push access fails before any branch is made', () => {
   const gh = changeRepo({ permission: 'TRIAGE' });
-  const { status, json } = gh.run('start-change', '--for', '8');
+  const { status, json } = gh.run('start-change', '--for', '8', '--name', 'zoom');
   assert.equal(status, 1);
   assert.equal(json.code, 'MISSING_PERMISSION');
   assert.equal(branchOf(gh), 'main');
@@ -743,22 +798,22 @@ test('start-change: an unknown item, a pull request, and wrong usage are refused
   assert.equal(gh.run('start-change', '--for', '99').json.code, 'TARGET_UNAVAILABLE');
   assert.equal(gh.run('start-change', '--for', '30').json.code, 'TARGET_UNAVAILABLE');
   assert.equal(gh.run('start-change').status, 2);
-  assert.equal(gh.run('start-change', '--for', '8', '--partial', 'Not A Slug').status, 2);
+  assert.equal(gh.run('start-change', '--for', '8', '--name', 'Not A Slug').status, 2);
   assert.equal(branchOf(gh), 'main');
 });
 
 test('push-change: pushes new commits, then reports nothing new', () => {
   const gh = changeRepo();
-  gh.run('start-change', '--for', '8', '--partial', 'zoom-keys');
+  gh.run('start-change', '--for', '8', '--name', 'zoom-keys', '--partial');
   gh.commit('zoom.js', '// zoom\n', 'Add the zoom keys');
 
   const first = gh.run('push-change');
   assert.equal(first.status, 0, JSON.stringify(first.json));
-  assert.deepEqual(first.json, { ok: true, provider: 'github', branch: '8-zoom-keys', pushed: true });
-  assert.equal(gh.git('ls-remote', '--heads', 'origin', '8-zoom-keys').split(/\s/)[0], gh.git('rev-parse', 'HEAD').trim());
-  assert.equal(gh.git('rev-parse', '--abbrev-ref', '@{upstream}').trim(), 'origin/8-zoom-keys', 'the upstream is set');
+  assert.deepEqual(first.json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', pushed: true });
+  assert.equal(gh.git('ls-remote', '--heads', 'origin', 'feature-8/zoom-keys').split(/\s/)[0], gh.git('rev-parse', 'HEAD').trim());
+  assert.equal(gh.git('rev-parse', '--abbrev-ref', '@{upstream}').trim(), 'origin/feature-8/zoom-keys', 'the upstream is set');
 
-  assert.deepEqual(gh.run('push-change').json, { ok: true, provider: 'github', branch: '8-zoom-keys', pushed: false });
+  assert.deepEqual(gh.run('push-change').json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', pushed: false });
 
   gh.commit('zoom.js', '// zoom, clamped\n', 'Clamp the zoom range');
   assert.equal(gh.run('push-change').json.pushed, true);
@@ -779,16 +834,16 @@ test('push-change: main is refused and nothing is pushed', () => {
 
 test('push-change: a rejected push is reported, never forced', () => {
   const gh = changeRepo();
-  gh.run('start-change', '--for', '8');
+  gh.run('start-change', '--for', '8', '--name', 'zoom');
   gh.commit('zoom.js', '// mine\n', 'My commit');
 
   // Someone else pushes to the same branch first.
   const other = gh.other();
-  other.git('checkout', '-q', '-b', '8-players-can-zoom', 'origin/8-players-can-zoom');
+  other.git('checkout', '-q', '-b', 'feature-8/zoom', 'origin/feature-8/zoom');
   fs.writeFileSync(path.join(other.cwd, 'theirs.js'), '// theirs\n');
   other.git('add', 'theirs.js');
   other.git('commit', '-q', '-m', 'Their commit');
-  other.git('push', '-q', 'origin', '8-players-can-zoom');
+  other.git('push', '-q', 'origin', 'feature-8/zoom');
   const theirs = other.git('rev-parse', 'HEAD').trim();
 
   const { status, json } = gh.run('push-change');
@@ -796,12 +851,12 @@ test('push-change: a rejected push is reported, never forced', () => {
   assert.equal(json.code, 'PROVIDER_ERROR');
   assert.match(json.message, /rejected/);
   assert.match(json.fix, /Pull them into the branch first.*never force-pushes/);
-  assert.equal(gh.git('ls-remote', '--heads', 'origin', '8-players-can-zoom').split(/\s/)[0], theirs, 'the remote branch is unchanged');
+  assert.equal(gh.git('ls-remote', '--heads', 'origin', 'feature-8/zoom').split(/\s/)[0], theirs, 'the remote branch is unchanged');
 });
 
 test('push-change: no git call uses force, and missing access pushes nothing', () => {
   const gh = changeRepo();
-  gh.run('start-change', '--for', '8');
+  gh.run('start-change', '--for', '8', '--name', 'zoom');
   gh.commit('zoom.js', '// zoom\n', 'Add zoom');
   gh.run('push-change');
   gh.run('push-change');
@@ -829,7 +884,7 @@ The unit tests pass.
 // A pushed branch for #8 with one commit, ready for save-change.
 function pushedChange(state, ...startArgs) {
   const gh = changeRepo(state);
-  gh.run('start-change', '--for', '8', ...startArgs);
+  gh.run('start-change', '--for', '8', ...(startArgs.length ? startArgs : ['--name', 'zoom']));
   gh.commit('zoom.js', '// zoom\n', 'Add zoom');
   gh.run('push-change');
   return gh;
@@ -845,7 +900,7 @@ test('save-change: a first run opens one change that closes the item and its ope
   const [pull] = gh.state().pulls;
   assert.equal(pull.title, 'Let players zoom the map');
   assert.equal(pull.base, 'main');
-  assert.equal(pull.head, '8-players-can-zoom');
+  assert.equal(pull.head, 'feature-8/zoom');
   assert.match(pull.body, /^## What changed/);
   assert.ok(pull.body.endsWith('The unit tests pass.\n\nCloses #8\nCloses #21\nCloses #22\n'), pull.body);
   assert.doesNotMatch(pull.body, /#23/, 'a closed task is not closed again');
@@ -870,14 +925,14 @@ test('save-change: a second run updates the change, with no second change and no
 });
 
 test('save-change: --partial writes Part of for the item and closes only the listed ids', () => {
-  const gh = pushedChange({}, '--partial', 'zoom-keys');
+  const gh = pushedChange({}, '--name', 'zoom-keys', '--partial');
   const { status, json } = gh.run('save-change', '--for', '8', '--file', gh.draft('change.md', CHANGE), '--partial', '--closes', '21');
   assert.equal(status, 0, JSON.stringify(json));
   assert.deepEqual(json.closes, ['21']);
   assert.ok(gh.state().pulls[0].body.endsWith('The unit tests pass.\n\nPart of #8.\n\nCloses #21\n'), gh.state().pulls[0].body);
   assert.deepEqual(gh.run('get-item', '--id', '8').json.changes, [], 'the feature is not closed by a partial change');
 
-  const none = pushedChange({}, '--partial', 'notes');
+  const none = pushedChange({}, '--name', 'notes', '--partial');
   const r = none.run('save-change', '--for', '8', '--file', none.draft('change.md', CHANGE), '--partial');
   assert.equal(r.status, 0, JSON.stringify(r.json));
   assert.deepEqual(r.json.closes, []);
@@ -896,14 +951,14 @@ test('save-change: a change that would close an item not asked for fails and nam
   assert.equal(a.json.change.id, '24', 'the change is named, so it can be fixed');
 
   // A closing word in the prose: the #72 mistake.
-  const prose = pushedChange({}, '--partial', 'zoom-keys');
+  const prose = pushedChange({}, '--name', 'zoom-keys', '--partial');
   const b = prose.run('save-change', '--for', '8', '--file', prose.draft('change.md', `${CHANGE}\nMerging the old branch would have closed #14 too early.\n`), '--partial', '--closes', '21');
   assert.equal(b.status, 1);
   assert.equal(b.json.code, 'CLOSES_MISMATCH');
   assert.match(b.json.message, /would also close #14/);
 
   // An id that is not an issue here cannot be closed.
-  const missing = pushedChange({}, '--partial', 'zoom-keys');
+  const missing = pushedChange({}, '--name', 'zoom-keys', '--partial');
   const c = missing.run('save-change', '--for', '8', '--file', missing.draft('change.md', CHANGE), '--partial', '--closes', '21,99');
   assert.equal(c.json.code, 'CLOSES_MISMATCH');
   assert.match(c.json.message, /would not close #99/);
@@ -911,7 +966,7 @@ test('save-change: a change that would close an item not asked for fails and nam
 
 test('save-change: an unpushed branch, main, and missing access are refused before anything is opened', () => {
   const unpushed = changeRepo();
-  unpushed.run('start-change', '--for', '8', '--partial', 'zoom-keys');
+  unpushed.run('start-change', '--for', '8', '--name', 'zoom-keys', '--partial');
   const a = unpushed.run('save-change', '--for', '8', '--file', unpushed.draft('change.md', CHANGE));
   assert.equal(a.json.code, 'NOT_PUSHED');
   assert.match(a.json.fix, /push-change/);

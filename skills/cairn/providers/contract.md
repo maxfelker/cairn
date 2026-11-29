@@ -32,7 +32,7 @@ contract. A new provider is done when it passes.
 | `list-items --kind <kind>` | Which open items of this kind exist? | `items` (each `id`, `url`, `title`) |
 | `order-children --parent <id> --ids <id,id,…>` | Put these children first, in this order (others keep their order after them) | `order`, `moved` (0 when already in order) |
 | `save-item --kind <kind> --file <draft> [--parent <id> \| --id <id>]` | Create a work item, or update the open one of that kind with exactly that title. With a parent, match among its children, and link a new item under it. With an id, update that open item of that kind, title included, to rename it | `created`, `item` (`id`, `url`, `title`), and with a parent: `parent`, `linked` |
-| `start-change --for <id> [--partial <name>]` | Start the work on an item, or go back to it. Makes one branch for the item from the latest `main`, linked to the item, or switches to the branch the item already has. With `--partial`, the change delivers only part of the item: the branch is plain, named `<id>-<name>`, and not linked | `branch`, `created`, `linked` |
+| `start-change --for <id> [--name <short-name>] [--partial]` | Start the work on an item, or go back to it. Makes one branch for the item from the latest `main`, linked to the item, or switches to the branch the item already has. A new branch needs `--name`: a few lowercase words joined by hyphens. With `--partial`, the change delivers only part of the item: the branch is plain and not linked, and `--name` is always needed | `branch`, `created`, `linked` |
 | `push-change` | Push the current change branch. Never `main`, and never with force | `branch`, `pushed` (false when the provider already has every commit) |
 | `save-change --for <id> --file <draft> [--partial [--closes <id,id,…>]]` | Put the current branch up for review: open its change, or update the one already open. The command ends the description with the closing references, then checks what the provider will close | `change` (`id`, `url`), `created`, `closes` (the ids it closes on merge) |
 | `get-change --id <change>` | Where does this change stand in review? Reads only | `change` (`id`, `url`, `state`: `open`, `merged`, or `closed`, `branch`, `opened`, `closes`), `checks` (`state`: `passed`, `failed`, `pending`, or `none`, and `runs`, each `name` and `state`), `review` (`decision`: the provider's review verdict or null, `pending`: true when the user has a review not yet submitted), `mergeable`, `mergeState`, `behind` (commits on `main` the branch lacks, or null when the change is not open), `reviews` (submitted reviews with a summary: a comment plus `state`), `comments` (the change's conversation), `threads` (`id`, `resolved`, `outdated`, `path`, `line`, `comments`). Every comment has `id`, `author`, `body`, `url`, `at`, `cairn` (true when Cairn wrote it), and `images` |
@@ -62,6 +62,12 @@ that protect other people's work in code:
 - **One branch per item, from the latest `main`.** `start-change` reuses
   the item's branch when it exists, in the clone or on the provider.
   Running it twice never makes a second branch.
+- **The branch names the item.** A new branch is named
+  `<kind>-<id>/<short-name>`, such as `feature-109/epic-comment-only`. The
+  item reference is always the part before the `/`, so that a tool can
+  read it back. Each provider writes the reference in its own form, such
+  as `109` on GitHub or `PROJ-123` on Jira. A branch that already exists
+  keeps its name.
 - **A dirty working tree is refused.** If the clone has uncommitted changes
   and is not already on the item's branch, `start-change` fails with
   `DIRTY_TREE` and changes nothing. It never stashes or discards.
@@ -187,6 +193,7 @@ Tokens, token sources, and scopes never appear in output.
 | `UNKNOWN_ACTION` | The provider does not know the requested action. |
 | `INVALID_DRAFT` | The draft file cannot be read, or has no `# <title>` line. |
 | `DIRTY_TREE` | The working tree has uncommitted changes, and the clone is not on the item's branch. |
+| `NAME_NEEDED` | The item has no branch yet, and no short name was given for a new one. |
 | `NOT_ON_CHANGE` | The clone is on `main` or on no branch, where Cairn does not push or open a change. |
 | `NOT_PUSHED` | The branch is not on the provider yet, so no change can be opened for it. |
 | `CLOSES_MISMATCH` | The change would close items it does not deliver, or would not close one it does. |
