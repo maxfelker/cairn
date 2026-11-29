@@ -40,9 +40,9 @@ A player can rescue a starving settlement without restarting the map.
 
 ## Acceptance Criteria
 
-- [ ] A player can open a trade panel between two settlements
-- [ ] A player can see a caravan travel along the road
-- [x] An enemy raider can intercept a caravan
+1. A player can open a trade panel between two settlements
+1. A player can see a caravan travel along the road
+1. An enemy raider can intercept a caravan
 `;
 
 function problemsFor(text) {
@@ -89,7 +89,7 @@ test('personas must be a table of jobs to be done', () => {
 test('only the persona column decides who the users are', () => {
   const text = GOOD
     .replace('Rescue a starving settlement', 'Report bugs to developers')
-    .replace('- [ ] A player can see a caravan travel along the road', '- [ ] A developer can publish a mod');
+    .replace('1. A player can see a caravan travel along the road', '1. A developer can publish a mod');
   assert.match(checkEpic(text).warnings[0], /mentions "developer"/);
 });
 
@@ -120,13 +120,13 @@ test('acceptance criteria need at least one item', () => {
 
 test('criteria must be persona capabilities', () => {
   const cases = {
-    '- [ ] Trade panel': /is not a capability/,
-    '- [ ] Caravan system': /is not a capability/,
-    '- [ ] Developers can configure routes': /is not a capability|not a persona/,
-    '- [ ] A player can': /is not a capability/,
+    '1. Trade panel': /is not a capability/,
+    '1. Caravan system': /is not a capability/,
+    '1. Developers can configure routes': /is not a capability|not a persona/,
+    '1. A player can': /is not a capability/,
   };
   for (const [line, want] of Object.entries(cases)) {
-    const text = GOOD.replace('- [ ] A player can see a caravan travel along the road', line);
+    const text = GOOD.replace('1. A player can see a caravan travel along the road', line);
     assert.match(problemsFor(text), want, line);
   }
 });
@@ -134,10 +134,10 @@ test('criteria must be persona capabilities', () => {
 test('a developer is a persona when the epic is for developers', () => {
   const tool = GOOD
     .replace('Players who manage more than one settlement.', 'Developers who ship game mods.')
-    .replace('- [ ] A player can see a caravan travel along the road', '- [ ] A developer can publish a mod to the workshop');
+    .replace('1. A player can see a caravan travel along the road', '1. A developer can publish a mod to the workshop');
   assert.equal(checkEpic(tool).ok, true);
   assert.equal(checkEpic(tool.replace('A developer can publish', 'A dev can publish')).ok, true, '"dev" too');
-  const notForThem = GOOD.replace('- [ ] A player can see a caravan travel along the road', '- [ ] A developer can publish a mod to the workshop');
+  const notForThem = GOOD.replace('1. A player can see a caravan travel along the road', '1. A developer can publish a mod to the workshop');
   const warned = checkEpic(notForThem);
   assert.equal(warned.ok, true, 'a warning never blocks');
   assert.match(warned.warnings[0], /mentions "developer"/);
@@ -195,8 +195,8 @@ A player pans the camera across the map by holding W, A, S, or D.
 
 ## Acceptance Criteria
 
-- [ ] Set up the terrain scene the camera moves over
-- [ ] Add the camera input handler
+1. Set up the terrain scene the camera moves over
+1. Add the camera input handler
 `;
 
 function featureProblems(text) {
@@ -273,20 +273,30 @@ test('feature: expected behavior and acceptance criteria are required', () => {
   assert.match(featureProblems(FEATURE.replace(/## Acceptance Criteria[\s\S]*$/, '')), /Missing the "Acceptance Criteria" section/);
   assert.match(featureProblems(FEATURE.replace(/## Acceptance Criteria\n[\s\S]*$/, '## Acceptance Criteria\n\nLater.\n')), /has no items/);
   // Unlike an epic, a feature may have sections after its criteria, such as Tasks.
-  assert.equal(checkFeature(`${FEATURE}\n## Tasks\n\n- [ ] #14\n`).ok, true);
+  assert.equal(checkFeature(`${FEATURE}\n## Tasks\n\n1. #14\n`).ok, true);
 });
 
 test('feature: task criteria are free text or references', () => {
-  const text = FEATURE.replace('- [ ] Add the camera input handler', '- [ ] #14\n- [ ] CAM-7');
+  const text = FEATURE.replace('1. Add the camera input handler', '1. #14\n1. CAM-7');
   assert.equal(checkFeature(text).ok, true);
+});
+
+test('acceptance criteria are a numbered list, not a checklist', () => {
+  for (const bullet of ['- [ ] ', '- [x] ', '- ']) {
+    const epic = GOOD.replace('1. A player can see a caravan', `${bullet}A player can see a caravan`);
+    assert.match(problemsFor(epic), /must be a numbered list/, bullet);
+    const feature = FEATURE.replace('1. Add the camera input handler', `${bullet}Add the camera input handler`);
+    assert.match(featureProblems(feature), /must be a numbered list/, bullet);
+  }
+  assert.equal(checkEpic(GOOD.replace('1. A player can see', '2) A player can see')).ok, true, '"2)" is numbered too');
 });
 
 // Epics after decomposition
 
 test('epic: acceptance criteria may be references to child items', () => {
-  const text = GOOD.replace(/## Acceptance Criteria\n[\s\S]*$/, '## Acceptance Criteria\n\n- [ ] #2\n- [x] #3\n- [ ] TRADE-12\n');
+  const text = GOOD.replace(/## Acceptance Criteria\n[\s\S]*$/, '## Acceptance Criteria\n\n1. #2\n1. #3\n1. TRADE-12\n');
   assert.equal(checkEpic(text).ok, true);
-  const mixed = GOOD.replace('- [ ] A player can see a caravan travel along the road', '- [ ] #2 and more');
+  const mixed = GOOD.replace('1. A player can see a caravan travel along the road', '1. #2 and more');
   assert.equal(checkEpic(mixed).ok, false, 'a reference with extra text is not a bare reference');
 });
 

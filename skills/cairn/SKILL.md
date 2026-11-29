@@ -262,8 +262,8 @@ epic").
    - `## In scope`, then `## Out of scope`.
    - `## What success looks like`.
    - `## Acceptance Criteria`: always last. List the feature-level
-     capabilities that must exist for the epic to be complete, one per
-     line, as `- [ ] A <persona> can <do or perceive something>`.
+     capabilities that must exist for the epic to be complete, as a
+     numbered list: `1. A <persona> can <do or perceive something>`.
 
    A persona is someone or something that experiences the capability: a
    customer, a player, a reviewer, an enemy AI. Each criterion is something
@@ -322,8 +322,9 @@ whoever experiences it.
      feature that needs it.
 3. **Draft each feature**: `# <title>`; a short prose paragraph restating
    the capability in plain language; `## Expected behavior`, describing
-   what the persona sees when it works; and `## Acceptance Criteria`,
-   listing the tasks needed to deliver it, with any substrate tasks first.
+   what the persona sees when it works; and `## Acceptance Criteria`, a
+   numbered list of the tasks needed to deliver it, with any substrate
+   tasks first.
    Pipe each draft to `structure.js feature - --for "<persona names>"`,
    using the names in the epic's `## Personas`, and fix every problem.
 4. **Save each feature.** Pipe it to

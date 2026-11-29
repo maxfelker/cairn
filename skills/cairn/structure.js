@@ -135,11 +135,19 @@ function personaTable(section) {
   return { names: people.map((r) => r[0]).join(', ') };
 }
 
+// Items of a list, numbered or bulleted, with or without a checkbox.
 function listItems(section) {
   return section.lines
-    .map((l) => /^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(l))
+    .map((l) => /^\s*(?:[-*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(l))
     .filter(Boolean)
     .map((m) => m[1]);
+}
+
+// Acceptance criteria are a numbered list, not a checklist: progress shows
+// in the child items, and numbers let people refer to one criterion.
+const NUMBERED_CRITERIA = '"Acceptance Criteria" must be a numbered list. Write each item as "1. …", not "- [ ] …".';
+function bulleted(section) {
+  return section.lines.some((l) => /^\s*[-*]\s+\S/.test(l));
 }
 
 const FEATURE_SECTIONS = [
@@ -184,6 +192,8 @@ function checkFeature(text, { audience = '' } = {}) {
   if (found.criteria) {
     if (listItems(found.criteria).length === 0) {
       problems.push('"Acceptance Criteria" has no items. List the tasks that deliver the capability, one per line.');
+    } else if (bulleted(found.criteria)) {
+      problems.push(NUMBERED_CRITERIA);
     }
   }
 
@@ -262,7 +272,9 @@ function checkEpic(text) {
     }
     const items = listItems(criteria);
     if (items.length === 0) {
-      problems.push('"Acceptance Criteria" has no items. List each capability as "- [ ] A <persona> can …".');
+      problems.push('"Acceptance Criteria" has no items. List each capability as "1. A <persona> can …".');
+    } else if (bulleted(criteria)) {
+      problems.push(NUMBERED_CRITERIA);
     }
     let audience = found.who ? found.who.lines.join('\n') : '';
     if (found.who && found.who.name === 'personas' && audience.trim()) {

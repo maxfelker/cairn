@@ -20,7 +20,7 @@ count:
   Every item also gets the kind label (`feature`, `task`) as a backup. Where
   no type exists, as with `epic` in most repositories, the label alone
   marks the kind.
-- **References:** refer to an item as `#<id>` (for example `- [ ] #12`).
+- **References:** refer to an item as `#<id>` (for example `1. #12` in a numbered list).
   GitHub expands these into the item's title and status.
 - **Children** are native sub-issues.
 - **Summary lines:** a feature-completed summary names its items line
