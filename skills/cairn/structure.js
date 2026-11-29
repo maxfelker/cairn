@@ -223,15 +223,15 @@ function checkFeature(text, { audience = '' } = {}) {
     : passed('feature', title, warnings);
 }
 
-const TASK_SECTIONS = [
-  { key: 'guidance', label: 'Implementation guidance', names: ['implementation guidance', 'implementation', 'guidance', 'how'] },
-  { key: 'validation', label: 'Validation', names: ['validation', 'how to validate', 'testing'] },
-  { key: 'done', label: 'Done when', names: ['done when', 'done criteria', 'definition of done', 'done'] },
-];
+// A task is written for the developers and agents who build it: what will
+// be implemented, then technical notes. It has no acceptance criteria; the
+// feature says what success looks like. "Implementation guidance" is the
+// earlier name for the notes, and the earlier "Validation" and "Done when"
+// sections are still accepted.
+const TASK_NOTES = { label: 'Technical notes', names: ['technical notes', 'notes', 'implementation guidance', 'implementation', 'guidance', 'how'] };
 
 // A task is one engineering step behind a feature: the "how". Its title is
-// an action, not a persona capability. Its body says what to do, how to
-// validate it, and when it is done.
+// an action, not a persona capability.
 function checkTask(text) {
   const problems = [];
   const { title, intro, sections } = parse(text);
@@ -245,20 +245,14 @@ function checkTask(text) {
   }
 
   if (!intro.some((l) => l.trim() !== '' && !/^\s*([-*]|\d+\.)\s/.test(l))) {
-    problems.push('Start the body with plain prose saying what this step does and why, before any heading.');
+    problems.push('Start the body with plain prose describing what will be implemented, before any heading.');
   }
 
-  for (const want of TASK_SECTIONS) {
-    const section = sections.find((sec) => want.names.includes(sec.name));
-    if (!section) {
-      problems.push(`Missing the "${want.label}" section. Add a "## ${want.label}" heading.`);
-    } else if (want.key === 'done') {
-      if (!section.lines.some((l) => /^\s*[-*]\s+\[[ xX]\]\s+\S/.test(l))) {
-        problems.push('"Done when" needs at least one checklist item, such as "- [ ] …".');
-      }
-    } else if (!section.lines.some((l) => l.trim() !== '')) {
-      problems.push(`The "${section.heading}" section is empty.`);
-    }
+  const notes = sections.find((sec) => TASK_NOTES.names.includes(sec.name));
+  if (!notes) {
+    problems.push(`Missing the "${TASK_NOTES.label}" section. Add a "## ${TASK_NOTES.label}" heading.`);
+  } else if (!notes.lines.some((l) => l.trim() !== '')) {
+    problems.push(`The "${notes.heading}" section is empty.`);
   }
 
   return problems.length
@@ -496,4 +490,4 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { parse, checkEpic, checkFeature, checkTask, checkComment, checkChange, COMMENT_KINDS, CHANGE_SECTIONS, criterionProblem, EPIC_SECTIONS, FEATURE_SECTIONS, TASK_SECTIONS };
+module.exports = { parse, checkEpic, checkFeature, checkTask, checkComment, checkChange, COMMENT_KINDS, CHANGE_SECTIONS, criterionProblem, EPIC_SECTIONS, FEATURE_SECTIONS, TASK_NOTES };

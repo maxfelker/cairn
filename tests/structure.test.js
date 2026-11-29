@@ -400,17 +400,10 @@ const TASK = `# Add the camera input handler
 
 Read W, A, S, and D each frame and pan the camera, so the movement feature has its first working step.
 
-## Implementation guidance
+## Technical notes
 
 - Reuse the engine's input map; no new input library.
-
-## Validation
-
-- Unit test: holding W for one second moves the camera north by the configured speed.
-
-## Done when
-
-- [ ] Holding W, A, S, or D pans the camera.
+- Pan speed comes from the camera rig's configuration.
 `;
 
 function taskProblems(text) {
@@ -433,17 +426,16 @@ test('task: the body opens with prose', () => {
   assert.match(taskProblems(TASK.replace(/Read W, A, S.*\n/, '')), /Start the body with plain prose/);
 });
 
-test('task: guidance, validation, and done criteria are required', () => {
-  for (const heading of ['Implementation guidance', 'Validation', 'Done when']) {
-    assert.match(taskProblems(TASK.replace(`## ${heading}`, '## Notes')), new RegExp(`Missing the "${heading}" section`), heading);
-  }
-  assert.match(taskProblems(TASK.replace('- Reuse the engine\'s input map; no new input library.', '')), /"Implementation guidance" section is empty/);
-  assert.match(taskProblems(TASK.replace('- [ ] Holding W, A, S, or D pans the camera.', 'When it works.')), /needs at least one checklist item/);
+test('task: technical notes are required, and nothing else', () => {
+  assert.match(taskProblems(TASK.replace('## Technical notes', '## Background')), /Missing the "Technical notes" section/);
+  assert.match(taskProblems(TASK.replace(/(## Technical notes\n\n)[\s\S]*$/, '$1')), /"Technical notes" section is empty/);
+  assert.equal(checkTask(TASK.replace('## Technical notes', '## Notes')).ok, true, '"Notes" is accepted');
 });
 
-test('task: alternate headings are accepted', () => {
-  const text = TASK.replace('## Implementation guidance', '## How').replace('## Validation', '## Testing').replace('## Done when', '## Definition of done');
-  assert.equal(checkTask(text).ok, true);
+test('task: a task written in the earlier layout still passes', () => {
+  const legacy = TASK.replace('## Technical notes', '## Implementation guidance')
+    + '\n## Validation\n\n- Unit test.\n\n## Done when\n\n- [ ] Holding W pans the camera.\n';
+  assert.equal(checkTask(legacy).ok, true);
 });
 
 // Comments
