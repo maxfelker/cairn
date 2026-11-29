@@ -22,9 +22,21 @@ up the change. This is the everyday loop.
 
 Cairn is tested on this repository itself. There is no sandbox repository.
 Read-only commands, such as `get-item` and `list-changes`, are safe to run
-here at any time. The release flow is tried with a draft release
-(`publish-release --draft`), which makes no tag. Delete the draft on GitHub
-when you are done.
+here at any time.
+
+### Validate the release flow
+
+Release validation must not leave a release behind on this repository. A
+draft that stays blocks the real release with that tag.
+
+1. Test the release commands against the fake `gh` first. The tests in
+   `tests/github.integration.test.js` make no release on GitHub.
+2. To try the flow on GitHub, use a sandbox repository of your own. Use
+   this repository only when you must. Then make a draft release only
+   (`publish-release --draft`), which makes no tag.
+3. Delete the draft before you report the result:
+   `gh release delete <tag> --repo <owner/name> --yes`.
+4. Run `list-changes`, and make sure `drafts` is empty.
 
 ## Try the real install
 

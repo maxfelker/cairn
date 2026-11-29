@@ -1189,16 +1189,39 @@ function listChanges({ exec = run, cwd, since } = {}) {
     items.push({ ...toItem(i), kind: kindOf(i), state: i.state, parent: parent.ok ? String(parent.data.number) : null });
   }
 
-  return { ok: true, provider: PROVIDER, since: from, tags: base.tags, main: { ...base.main, checks }, changes, items };
+  const drafts = draftReleases(ctx, repo);
+  if (!drafts.ok) return drafts.result;
+
+  return { ok: true, provider: PROVIDER, since: from, tags: base.tags, main: { ...base.main, checks }, changes, items, drafts: drafts.drafts };
+}
+
+// The draft releases on the repository, oldest first. A draft has no tag
+// until it is published, so it is not in the tag list. GitHub shows drafts
+// only to people with push access, so for others the list is empty.
+function draftReleases(ctx, repo) {
+  const res = apiList(ctx, `repos/${repo}/releases?per_page=100`);
+  if (!res.ok) return { ok: false, result: failed(res, 'listing the releases') };
+  const drafts = res.data
+    .filter((r) => r.draft)
+    .map((r) => ({ tag: r.tag_name, url: r.html_url, target: r.target_commitish, created: r.created_at }))
+    .sort((a, b) => (a.created < b.created ? -1 : a.created > b.created ? 1 : 0));
+  return { ok: true, drafts };
+}
+
+// Where a draft came from, so the developer can tell one left over from a
+// test from a real one.
+function draftOrigin(made) {
+  const target = /^[0-9a-f]{40}$/.test(made.target || '') ? made.target.slice(0, 7) : made.target;
+  return `It was created ${made.created || 'at an unknown time'}, for the commit ${target || 'that is not known'}.`;
 }
 
 // The release for a tag, published or draft, or null when there is none.
 // `gh release view` finds drafts too, which the REST tag lookup does not.
 function releaseFor(ctx, repo, tag) {
-  const r = ctx.exec('gh', ['release', 'view', tag, '--repo', repo, '--json', 'tagName,url,isDraft'], { cwd: ctx.cwd });
+  const r = ctx.exec('gh', ['release', 'view', tag, '--repo', repo, '--json', 'tagName,url,isDraft,createdAt,targetCommitish'], { cwd: ctx.cwd });
   if (r.ok) {
     const rel = JSON.parse(r.stdout);
-    return { ok: true, release: { tag: rel.tagName, url: rel.url, draft: rel.isDraft } };
+    return { ok: true, release: { tag: rel.tagName, url: rel.url, draft: rel.isDraft }, made: { created: rel.createdAt, target: rel.targetCommitish } };
   }
   if (/release not found/i.test(`${r.stderr}${r.stdout}`)) return { ok: true, release: null };
   return { ok: false, result: ghFailed(r, `reading the release for ${tag}`) };
@@ -1228,8 +1251,10 @@ function publishRelease({ exec = run, cwd, tag, commit, file, approved = false, 
   if (!existing.ok) return existing.result;
   if (existing.release) {
     if (existing.release.draft !== draft) {
-      const what = existing.release.draft ? 'a draft release' : 'a published release';
-      return fail('TAG_EXISTS', `${tag} already has ${what}: ${existing.release.url}`, existing.release.draft ? `Delete the draft on GitHub if it should be published differently, then ask again.` : 'Choose the next version instead.');
+      if (existing.release.draft) {
+        return fail('TAG_EXISTS', `${tag} already has a draft release: ${existing.release.url}. ${draftOrigin(existing.made)}`, 'Ask the developer about the draft. If it is left over from a test, they delete it on GitHub. Then run list-changes again.');
+      }
+      return fail('TAG_EXISTS', `${tag} already has a published release: ${existing.release.url}`, 'Choose the next version instead.');
     }
     return { ok: true, provider: PROVIDER, release: existing.release, created: false };
   }

@@ -39,7 +39,7 @@ contract. A new provider is done when it passes.
 | `get-image --url <url> --out <folder>` | Let me look at an image attached to an item or a change. Downloads one URL from an `images` list into a folder outside the repository | `path`, `type`, `bytes` |
 | `reply --on <thread> --file <text\|->` | Answer one review thread as Cairn, in the thread. Never resolves it. Sending the same reply again posts nothing | `comment` (`id`, `url`), `change`, `created` |
 | `merge-change --id <change> --approved` | Merge a change the developer approved. Refuses to run without `--approved`, never bypasses the provider's rules, and keeps the branch. Merging a merged change again does nothing | `change` (`id`, `url`), `merged` (false when it was already merged), `method`, `commit` |
-| `list-changes [--merged-since <tag>]` | What would a release contain, and is `main` ready to tag? Reads only | `since` (`tag`, `commit`, `at`, `release`: the release's URL or null; null when there is no version tag yet), `tags` (`local` and `remote`, each `tag` and `commit` or null, and `match`), `main` (`local`, `remote`, `match`, and `checks` as in `get-change`), `changes` (merged into `main` after the tag, oldest first, each `id`, `url`, `title`, `labels`, `merged`, `closes`), `items` (the items those changes closed, each `id`, `url`, `title`, `kind`, `state`, `parent`) |
+| `list-changes [--merged-since <tag>]` | What would a release contain, and is `main` ready to tag? Reads only | `since` (`tag`, `commit`, `at`, `release`: the release's URL or null; null when there is no version tag yet), `tags` (`local` and `remote`, each `tag` and `commit` or null, and `match`), `main` (`local`, `remote`, `match`, and `checks` as in `get-change`), `changes` (merged into `main` after the tag, oldest first, each `id`, `url`, `title`, `labels`, `merged`, `closes`), `items` (the items those changes closed, each `id`, `url`, `title`, `kind`, `state`, `parent`), `drafts` (the draft releases, oldest first, each `tag`, `url`, `target`, `created`) |
 | `publish-release --tag <tag> --target <commit> --file <notes\|-> --approved [--draft]` | Tag `main` and publish its release, with the developer's approval. With `--draft`, nothing is tagged until the draft is published. Publishing a tag that already has its release does nothing | `release` (`tag`, `url`, `draft`), `created`, and `checks` when it created one |
 
 Add a command here only when a feature first needs it. Then add it to every
@@ -113,6 +113,12 @@ version tag in the clone with the one on the provider, and the clone's
 them agree: the developer decides. A `--merged-since` tag that is not on the
 provider fails with `TARGET_UNAVAILABLE`.
 
+**Drafts are found before approval.** A draft release has no tag until it
+is published, so the tag list does not show it. `list-changes` lists every
+draft in `drafts`, with its target commit and when it was created. Then the
+skill can stop before the developer approves a version that a draft
+already uses.
+
 **Publishing needs the developer's approval, and a verified `main`.**
 `publish-release` fails with `NOT_APPROVED` before it calls the provider
 unless it is given `--approved`, as `merge-change` does. It then refuses,
@@ -120,6 +126,9 @@ before creating anything:
 
 - a tag that already exists in the clone or on the provider, with
   `TAG_EXISTS`. No command moves, reuses, or deletes a tag;
+- a tag that already has a release of the other kind, draft or published,
+  with `TAG_EXISTS`. For a draft, the message says when it was created and
+  for which commit, so the developer can tell a leftover from a real draft;
 - a target that is not the provider's latest `main`, or a clone whose
   `main` differs from it, with `MAIN_MISMATCH`;
 - a target whose checks failed or are still running, with

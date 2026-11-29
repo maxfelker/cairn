@@ -21,7 +21,7 @@
 //     mergeMethods: {merge, squash, rebase} (all true by default),
 //     pulls also take base (default main), labels: [name], mergedAt (set on merge),
 //     checkRuns: {"<commit sha>": [{name, status, conclusion}]} for the commit check-runs API,
-//     releases: [{tag, target, title, notes, draft}],
+//     releases: [{tag, target, title, notes, draft, created}],
 // Commits and tags are read from the bare repository in FAKE_GH_ORIGIN,
 // which stands in for GitHub's copy of the repository.
 //
@@ -172,6 +172,7 @@ const timeOf = (c) => c.at || new Date(Date.UTC(2026, 0, 1) + Number(c.id) * 600
 
 const pullUrl = (n) => `https://github.com/${state.repo}/pull/${n}`;
 const releaseUrl = (tag) => `https://github.com/${state.repo}/releases/tag/${tag}`;
+const RELEASE_CREATED = '2026-01-01T00:00:00Z';
 
 // git in the bare repository that stands in for GitHub's copy.
 function originGit(...args) {
@@ -315,7 +316,7 @@ if (group === 'release') {
   if (cmd === 'view') {
     const release = state.releases.find((r) => r.tag === tag);
     if (!release) done('', 1, 'release not found\n');
-    const view = { tagName: release.tag, url: releaseUrl(release.tag), isDraft: !!release.draft };
+    const view = { tagName: release.tag, url: releaseUrl(release.tag), isDraft: !!release.draft, createdAt: release.created || RELEASE_CREATED, targetCommitish: release.target };
     json(Object.fromEntries(opts.json.split(',').map((f) => [f, view[f]])));
   }
 
@@ -323,7 +324,7 @@ if (group === 'release') {
     if (!atLeast('WRITE')) done('', 1, 'HTTP 403: Resource not accessible by integration\n');
     if (state.releases.some((r) => r.tag === tag)) done('', 1, 'HTTP 422: Validation Failed (tag_name already_exists)\n');
     if (opts['notes-file'] !== '-') unsupported('notes not from stdin');
-    const release = { tag, target: opts.target, title: opts.title, notes: fs.readFileSync(0, 'utf8'), draft: !!opts.draft };
+    const release = { tag, target: opts.target, title: opts.title, notes: fs.readFileSync(0, 'utf8'), draft: !!opts.draft, created: RELEASE_CREATED };
     // GitHub makes the tag when the release is published, not for a draft.
     if (!release.draft) {
       try {
@@ -534,6 +535,14 @@ if (group === 'api') {
     const release = (state.releases || []).find((r) => r.tag === tag && !r.draft);
     if (!release) httpError(404, 'Not Found');
     json({ tag_name: release.tag, html_url: releaseUrl(release.tag), draft: false });
+  }
+
+  // Every release, drafts too, as GitHub shows them to someone with push access.
+  const releases = /^repos\/([^/]+\/[^/]+)\/releases$/.exec(pathPart);
+  if (releases && opts.method === 'GET') {
+    requireRepo(releases[1]);
+    const visible = (state.releases || []).filter((r) => !r.draft || atLeast('WRITE'));
+    page(visible.map((r) => ({ tag_name: r.tag, html_url: releaseUrl(r.tag), draft: !!r.draft, target_commitish: r.target, created_at: r.created || RELEASE_CREATED })));
   }
 
   const compare = /^repos\/([^/]+\/[^/]+)\/compare\/([^.]+)\.\.\.(.+)$/.exec(pathPart);

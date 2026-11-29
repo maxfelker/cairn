@@ -717,6 +717,13 @@ notes, and publishes only after the developer says yes.
    Pipe `{"since": <since.tag or null>, "changes": [{"id", "title",
    "kind"}]}` to `release.js next-version -`. Use the `tag` it returns, and
    give its `reason`. Say which changes you counted as breaking, and why.
+
+   **Stop when a draft has the tag.** When `drafts` from step 1 has a
+   release with that `tag`, the release cannot be published. Name the
+   draft with its `url`, its `created` date, and its `target` commit, and
+   draft no notes. The developer decides what to do with it. A draft can
+   be left over from a test. Do not delete it yourself, and do not pick
+   another version to get around it.
 4. **Draft the notes** in the plain style of **Comments**, for someone who
    uses the product and did not follow the work:
 
@@ -746,7 +753,7 @@ notes, and publishes only after the developer says yes.
 6. **Publish on a yes.** Pipe the notes to
    `publish-release --tag <tag> --target <main.remote> --file - --approved`.
    - `TAG_EXISTS`, `MAIN_MISMATCH`, or `CHECKS_FAILING`: report it as it
-     is, with its fix. Never pick another tag or target to get around it.
+     is, with its message and its fix. Never pick another tag or target to get around it.
      Run `list-changes` again before proposing anything new.
 7. **Link the release.** Comment once on each epic that is the `parent`
    of a feature in `items`, with
