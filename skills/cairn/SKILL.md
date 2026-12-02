@@ -718,6 +718,11 @@ notes, and publishes only after the developer says yes.
    "kind"}]}` to `release.js next-version -`. Use the `tag` it returns, and
    give its `reason`. Say which changes you counted as breaking, and why.
 
+   **A named version is a hint.** When the developer named a version, such
+   as "cut v0.2.0" or `/cairn:release v0.2.0`, compare it with the `tag`.
+   When the two differ, say both, give the `reason`, and propose the `tag`.
+   The developer can answer with another version before the yes in step 5.
+
    **Stop when a draft has the tag.** When `drafts` from step 1 has a
    release with that `tag`, the release cannot be published. Name the
    draft with its `url`, its `created` date, and its `target` commit, and
