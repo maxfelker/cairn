@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { assertInstallState, isolatedProfile } = require('./copilot-lifecycle.js');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -31,4 +32,42 @@ test('the shared marketplace plugin has a valid version', () => {
 
   assert.match(plugin.name, /^[a-z0-9-]+$/);
   assert.match(plugin.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+});
+
+test('Copilot install checks allow unrelated built-in entries', () => {
+  assert.doesNotThrow(() => assertInstallState('test install', {
+    marketplaces: [
+      { name: 'awesome-copilot', isDefault: true },
+      { name: 'cairn', isDefault: false },
+    ],
+    plugins: [
+      { name: 'browser-use', marketplace: '', source: 'builtin', enabled: false },
+      { name: 'cairn', marketplace: 'cairn', source: 'installed', enabled: true },
+    ],
+    skills: [
+      { name: 'built-in', source: 'builtin', enabled: true, path: '/opt/copilot/builtin' },
+      { name: 'cairn', source: 'plugin', enabled: true, path: '/tmp/home/skills/cairn' },
+    ],
+    expectedSource: 'installed',
+  }));
+});
+
+test('Copilot install checks report missing shared skill discovery', () => {
+  assert.throws(() => assertInstallState('test install', {
+    marketplaces: [{ name: 'cairn', isDefault: false }],
+    plugins: [{ name: 'cairn', marketplace: 'cairn', source: 'live', enabled: true }],
+    skills: [{ name: 'other', source: 'plugin', enabled: true, path: '/tmp/other' }],
+    expectedSource: 'live',
+  }), /skill discovery: the shared Cairn skill is not discoverable/);
+});
+
+test('Copilot install profiles isolate home and cache', () => {
+  const profile = isolatedProfile('unit');
+  try {
+    assert.notEqual(profile.env.COPILOT_HOME, profile.env.COPILOT_CACHE_HOME);
+    assert.ok(fs.existsSync(profile.env.COPILOT_HOME));
+    assert.ok(fs.existsSync(profile.env.COPILOT_CACHE_HOME));
+  } finally {
+    fs.rmSync(profile.root, { recursive: true, force: true });
+  }
 });
