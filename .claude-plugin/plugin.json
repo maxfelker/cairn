@@ -1,6 +1,6 @@
 {
   "name": "cairn",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "A high-quality inner loop for the SDLC. Cairn keeps your agents' plans, decisions, progress, and releases in your team's SDLC tool, so every person and agent works from the same shared record.",
   "author": {
     "name": "Max Felker",
