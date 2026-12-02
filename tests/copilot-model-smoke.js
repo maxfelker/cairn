@@ -12,7 +12,7 @@ const COPILOT = process.env.COPILOT_BIN || 'copilot';
 const SMOKE_ENABLED = process.env.RUN_COPILOT_MODEL_SMOKE === '1';
 
 function run(stage, args, env) {
-  const result = spawnSync(COPILOT, args, {
+  const result = spawnSync(COPILOT, ['--no-auto-update', ...args], {
     cwd: ROOT,
     env,
     encoding: 'utf8',
