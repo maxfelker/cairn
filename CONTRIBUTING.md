@@ -2,6 +2,8 @@
 
 Cairn is a Claude Code plugin: a manifest in `.claude-plugin/`, one core
 skill in `skills/cairn/`, and provider adapters in `skills/cairn/providers/`.
+Each `/cairn:` command is a small skill in `skills/<command>/`. It starts one
+workflow of the core skill, and keeps no workflow steps of its own.
 The work itself is tracked in this repository's issues. The
 [epic](https://github.com/maxfelker/cairn/issues/1) is the place to start.
 
@@ -60,7 +62,9 @@ claude plugin validate . --strict
 node --test 'tests/*.test.js'
 ```
 
-The first checks the manifests and the skill. The second runs every test.
+The first checks the manifests and the skills. The second runs every test.
+`tests/commands.test.js` checks that each command skill names a workflow
+heading that exists in `skills/cairn/SKILL.md`.
 The tests never reach GitHub: the adapters run against a mock `gh` in
 `tests/fake-gh/` and temporary git repositories.
 

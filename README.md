@@ -90,16 +90,18 @@ Is Cairn set up?
 
 Cairn determines what to do based on your request and the current state of work in GitHub. Use natural language to guide your work through the software development lifecycle.
 
-| Activity | Example prompt |
-|---|---|
-| Create an epic | Plan this idea: `<paste your idea, notes, document links, website URLs, or file paths>` |
-| Define features | Break down epic #1 into features |
-| Establish solutions architecture | How should we build epic #1? |
-| Define technical tasks | Break down feature #2 into tasks |
-| Implement a feature | Work on #2 |
-| Address review feedback | Address the feedback on #31 |
-| Review and merge | Is #31 ready? |
-| Create a release | Prepare a release |
+Start a step with its `/cairn:` command, or ask in your own words. Type `/cairn` to see each command and what it needs. A step without a command starts from its example prompt.
+
+| Activity | Command | Example prompt |
+|---|---|---|
+| Create an epic | `/cairn:create-epic <idea>` | Plan this idea: `<paste your idea, notes, document links, website URLs, or file paths>` |
+| Define features | — | Break down epic #1 into features |
+| Establish solutions architecture | — | How should we build epic #1? |
+| Define technical tasks | — | Break down feature #2 into tasks |
+| Implement a feature | — | Work on #2 |
+| Address review feedback | — | Address the feedback on #31 |
+| Review and merge | — | Is #31 ready? |
+| Create a release | — | Prepare a release |
 
 Cairn requires human approval before merging pull requests or publishing releases.
 
