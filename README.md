@@ -2,7 +2,7 @@
 
 **A shared software development lifecycle for humans and agents.**
 
-Cairn is a Claude Code and GitHub Copilot CLI plugin that helps you follow software development lifecycle (SDLC) best practices without repeatedly prompting your agent. It breaks down ideas into user-centric features and helps deliver them through software releases. It uses systems of record like GitHub to capture what was built and why decisions were made, so humans and agents can collaborate using the same tools.
+Cairn is an agentic CLI plugin for Claude Code and GitHub Copilot CLI. It helps you follow software development lifecycle (SDLC) best practices without repeatedly prompting your agent. It breaks down ideas into user-centric features and helps deliver them through software releases. It uses systems of record like GitHub to capture what was built and why decisions were made, so humans and agents can collaborate using the same tools.
 
 Cairn follows the principles described in [Sharing agentic context in your SDLC tools](https://maxfelker.com/article/sharing-agentic-context-in-your-sdlc-tools).
 
@@ -70,7 +70,7 @@ In Claude Code:
 /plugin install cairn@cairn
 ```
 
-In GitHub Copilot CLI:
+From your shell, outside a Copilot chat session:
 
 ```bash
 copilot plugin marketplace add maxfelker/cairn
@@ -95,27 +95,11 @@ Verify a Claude Code installation in the host:
 /plugin list cairn
 ```
 
-Verify a Copilot installation from a fresh shell:
+Verify a Copilot installation:
 
 ```bash
-copilot plugin list --json
 copilot skill list --json
 ```
-
-The Copilot lists can contain unrelated built-in plugins and skills. Look for
-the enabled `cairn` plugin and the `cairn` skill in each result. These commands
-check installation and discovery without making a model-backed request.
-
-To install a checkout you are developing, register the checkout as a
-marketplace instead of installing the path directly:
-
-```bash
-copilot plugin marketplace add "$PWD"
-copilot plugin install cairn@cairn
-```
-
-Copilot reports this local installation with source `live`. Edits become
-available in the next session without copying the checkout.
 
 ## How to use Cairn
 
@@ -154,18 +138,6 @@ For Copilot, run `copilot plugin marketplace update cairn` and then
 `copilot plugin update cairn@cairn`. Start a fresh session after an update.
 
 Your engineering context remains in GitHub even if you uninstall Cairn.
-
-### Troubleshoot Copilot discovery
-
-If Copilot cannot find Cairn, check `copilot plugin list --json` before
-starting a model session. Confirm that `cairn@cairn` is enabled. Then check
-`copilot skill list --json` for the plugin skill named `cairn`.
-
-Keep `COPILOT_HOME` and `COPILOT_CACHE_HOME` separate when isolating a test.
-Setting only one does not produce a clean Copilot profile. The deterministic
-install check in [tests/copilot-lifecycle.js](tests/copilot-lifecycle.js)
-uses temporary values for both and verifies GitHub and local marketplace
-sources on Copilot CLI 1.0.117.
 
 ## Contributing
 
