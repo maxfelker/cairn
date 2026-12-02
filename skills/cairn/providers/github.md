@@ -29,7 +29,9 @@ count:
 
 ## Commands
 
-Run each one as `node "${CLAUDE_SKILL_DIR}/providers/github.js" <command>`.
+Resolve the loaded Cairn skill root from the host as described in
+`../SKILL.md`, then run each command as
+`node "<skill-root>/providers/github.js" <command>`. Quote the absolute path.
 
 | Command | What it runs | Notes |
 |---|---|---|
@@ -104,7 +106,9 @@ keeps the branch, because another pull request may be stacked on it.
 
 - No `gh`: install it from https://cli.github.com (`brew install gh`,
   `winget install --id GitHub.cli`, or your Linux package manager).
-- Not logged in: the user runs `gh auth login`. Inside Claude Code they type
-  `! gh auth login`, so it runs in the session.
+- Not logged in: the user runs `gh auth login` in a shell provided by the
+  host. In Claude Code, `! gh auth login` runs it in the session. In Copilot
+  CLI, present the same command as a normal user action and wait for the user
+  to finish it before retrying.
 
 Do not install `gh` or log in for the user. Tell them what to run, and stop.

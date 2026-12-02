@@ -73,13 +73,35 @@ If the host is not listed, tell the user which providers Cairn supports.
 Run an adapter command like this:
 
 ```
-node "${CLAUDE_SKILL_DIR}/providers/<provider>.js" <command> [args]
+node "<skill-root>/providers/<provider>.js" <command> [args]
 ```
 
-Always use that full, quoted path, even inside the Cairn repository, so the
-pre-approved permission matches. Each command prints one JSON object. If `ok` is false, show the user its
+Resolve `<skill-root>` once from the host's installed location for this
+`SKILL.md`. Claude Code sets `CLAUDE_SKILL_DIR` to that directory. GitHub
+Copilot CLI exposes it as the `path` of the discovered `cairn` plugin skill;
+do not invent or require a Copilot environment variable. Never infer the
+root from the repository working directory.
+
+Always use that absolute, quoted path, even inside the Cairn repository. Keep
+quotes around every path so installed locations containing spaces work. The
+Claude-specific entries in `allowed-tools` preserve that host's pre-approved
+commands. Copilot enforces permissions through its own host boundary.
+Each command prints one JSON object. If `ok` is false, show the user its
 `message` and `fix`. Use adapter commands for everything they cover. Do not
 improvise the provider's own commands for the same thing.
+
+## Host interactions
+
+Keep setup, questions, permissions, authentication, and recovery at the host
+boundary. Use the host's native question or permission facility when one is
+available. Otherwise ask a short user-facing question in the conversation and
+wait for the answer.
+
+Do not ask for, persist, or embed provider tokens. The provider adapter uses
+the user's own logged-in CLI. If authentication is missing, show the adapter's
+exact recovery command and stop rather than selecting a different provider or
+credentials path. A denied host permission remains a denial; explain it and
+wait for the user to rerun the action with permission.
 
 When a failure stops work on an item and the user cannot fix it in this
 session, also post a `**Blocked:**` comment on the item (see Comments), so
@@ -236,7 +258,7 @@ Drafts never go into the repository. Pass a draft to a script on stdin with
 `--file -` (or `-` for `structure.js`), using a quoted heredoc:
 
 ```
-node "${CLAUDE_SKILL_DIR}/structure.js" epic - <<'CAIRN_DRAFT'
+node "<skill-root>/structure.js" epic - <<'CAIRN_DRAFT'
 # <title>
 ...
 CAIRN_DRAFT
@@ -801,7 +823,7 @@ must reach the same step.
 3. **Choose the step.** Pipe the same `get-item` result to `next.js -`:
 
    ```
-   node "${CLAUDE_SKILL_DIR}/providers/<provider>.js" get-item --id <id> | node "${CLAUDE_SKILL_DIR}/next.js" -
+   node "<skill-root>/providers/<provider>.js" get-item --id <id> | node "<skill-root>/next.js" -
    ```
 
    When the item's `changes` include an open change, read it first with

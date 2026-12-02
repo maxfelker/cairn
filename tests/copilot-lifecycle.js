@@ -42,6 +42,25 @@ function requireValue(condition, stage, message) {
   if (!condition) throw new Error(`${stage}: ${message}`);
 }
 
+function runNode(stage, args, env, input) {
+  const result = spawnSync(process.execPath, args, {
+    cwd: ROOT,
+    env,
+    input,
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+
+  if (result.error) {
+    throw new Error(`${stage} could not run Node: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const detail = `${result.stderr || result.stdout || 'no output'}`.trim();
+    throw new Error(`${stage} failed with exit ${result.status}: ${detail}`);
+  }
+  return result.stdout.trim();
+}
+
 function isolatedProfile(label) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `cairn-copilot-${label}-`));
   const home = path.join(root, 'home');
@@ -83,6 +102,24 @@ function assertInstallState(label, { marketplaces, plugins, skills, expectedSour
     `${label} skill discovery`,
     `the discovered skill path is unexpected: ${skill.path}`,
   );
+  return skill;
+}
+
+function assertRunnableSkill(label, skill, env) {
+  const output = runNode(
+    `${label} shared script`,
+    [path.join(skill.path, 'structure.js'), 'comment', '-'],
+    env,
+    '**Decision:** Use the shared installed skill for both hosts.\n\n'
+      + 'The installed path keeps one workflow implementation and exercises the host boundary.\n',
+  );
+  const result = JSON.parse(output);
+  requireValue(result.ok === true, `${label} shared script`, 'the installed shared script rejected a valid draft');
+  requireValue(
+    result.comment === 'decision',
+    `${label} shared script`,
+    `expected a decision comment, received ${JSON.stringify(result)}`,
+  );
 }
 
 function verifyInstall(label, source, expectedSource) {
@@ -98,8 +135,9 @@ function verifyInstall(label, source, expectedSource) {
     run(`${label} plugin install`, ['plugin', 'install', 'cairn@cairn'], profile.env);
     const plugins = json(`${label} plugin list`, ['plugin', 'list', '--json'], profile.env);
     const skills = json(`${label} skill list`, ['skill', 'list', '--json'], profile.env);
-    assertInstallState(label, { marketplaces, plugins, skills, expectedSource });
-    console.log(`✓ ${label}: Cairn installed from ${expectedSource} source and discovered`);
+    const skill = assertInstallState(label, { marketplaces, plugins, skills, expectedSource });
+    assertRunnableSkill(label, skill, profile.env);
+    console.log(`✓ ${label}: Cairn installed from ${expectedSource} source, discovered, and executed`);
   } finally {
     fs.rmSync(profile.root, { recursive: true, force: true });
   }
@@ -126,4 +164,10 @@ if (require.main === module) {
   }
 }
 
-module.exports = { EXPECTED_VERSION, assertInstallState, isolatedProfile, json };
+module.exports = {
+  EXPECTED_VERSION,
+  assertInstallState,
+  assertRunnableSkill,
+  isolatedProfile,
+  json,
+};
