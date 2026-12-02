@@ -114,3 +114,33 @@ test('GitHub guidance keeps interaction and authentication host-neutral', () => 
   assert.match(guidance, /In Copilot\s+CLI, present the same command/);
   assert.match(adapter, /Run gh auth login in your host shell/);
 });
+
+test('representative eval prompts remain host-neutral Cairn workflows', () => {
+  const cases = [
+    ['01-setup-check', /is Cairn set up\?/],
+    ['02-plan-idea', /plan this idea:/],
+    ['04-unrelated-request', /Python function that reverses the words/],
+  ];
+  for (const [dir, prompt] of cases) {
+    const text = fs.readFileSync(path.join(ROOT, 'evals', dir, 'prompt.md'), 'utf8');
+    assert.match(text, prompt, dir);
+  }
+
+  const skill = fs.readFileSync(path.join(ROOT, 'skills', 'cairn', 'SKILL.md'), 'utf8');
+  assert.match(skill, /## Setup check/);
+  assert.match(skill, /## Workflows/);
+  assert.match(skill, /### Plan an idea/);
+  assert.match(skill, /Keep setup, questions, permissions, authentication, and recovery at the host/);
+});
+
+test('the model-backed Copilot smoke is opt-in and separate from CI', () => {
+  const workflow = fs.readFileSync(
+    path.join(ROOT, '.github', 'workflows', 'validate.yml'),
+    'utf8',
+  );
+  const smoke = fs.readFileSync(path.join(ROOT, 'tests', 'copilot-model-smoke.js'), 'utf8');
+
+  assert.doesNotMatch(workflow, /copilot-model-smoke/);
+  assert.match(smoke, /RUN_COPILOT_MODEL_SMOKE === '1'/);
+  assert.match(smoke, /premium-request checks/);
+});
