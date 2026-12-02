@@ -80,10 +80,10 @@ Skip this step if you are already authenticated.
 
 **3. Verify your installation**
 
-Start a new Claude Code session in your repository and ask:
+Run the following command in Claude Code:
 
 ```
-Is Cairn set up?
+/plugin list cairn
 ```
 
 ## How to use Cairn
