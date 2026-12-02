@@ -105,7 +105,11 @@ copilot skill list --json
 
 Cairn determines what to do based on your request and the current state of work in GitHub. Use natural language to guide your work through the software development lifecycle.
 
-Start a step with its `/cairn:` command, or ask in your own words. Type `/cairn` to see each command and what it needs. A step without a command starts from its example prompt.
+In Claude Code, start a step with its `/cairn:` command, or ask in your own
+words. Type `/cairn` to see each command and what it needs. In Copilot CLI,
+start an interactive `copilot` session and use the natural-language prompts
+below. Copilot discovers the same shared skills from the installed plugin.
+A step without a command starts from its example prompt.
 
 | Activity | Command | Example prompt |
 |---|---|---|
@@ -118,6 +122,35 @@ Start a step with its `/cairn:` command, or ask in your own words. Type `/cairn`
 | Create a release | `/cairn:release [version]` | Prepare a release |
 
 Cairn proposes the release version from the merged work. A version that you name, such as `/cairn:release v0.2.0`, is a hint. Cairn requires human approval before merging pull requests or publishing releases.
+
+### Copilot interaction and recovery
+
+Copilot may ask you to approve a tool action before Cairn runs it. Approve
+only the action you intend, then answer any normal Cairn question in the
+conversation. Cairn uses the host's question facility when one is available;
+otherwise it asks the same short question in chat and waits for your answer.
+
+Cairn uses the GitHub CLI as its provider adapter. It never asks for or stores
+a token. Run `gh auth login` yourself if setup reports that GitHub is not
+authenticated, then retry the request:
+
+```bash
+gh auth login
+```
+
+The installed skill resolves its scripts from Copilot's discovered `cairn`
+skill path. It does not require a `CLAUDE_SKILL_DIR` environment variable.
+Quoted paths keep installed locations with spaces working.
+
+You can optionally verify a model-backed prompt with:
+
+```bash
+copilot -p "is Cairn set up?" --allow-tool 'shell(node:*)'
+```
+
+This consumes a premium request and requires access to the Copilot API. Use
+`copilot plugin list --json` and `copilot skill list --json` for deterministic
+installation and discovery checks instead.
 
 ## Manage the plugin
 
