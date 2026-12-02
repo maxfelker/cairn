@@ -1,9 +1,10 @@
 ---
 name: cairn
-description: >
-  Delegate software delivery while keeping the shared record in the team's SDLC
-  tool (GitHub Issues, pull requests, and releases) instead of local files. Use
-  when the user wants to plan an idea, turn it into an epic, break work into
+description: Plan and build using SDLC best practices in your backlog tool of choice
+# Keep the description to one sentence, because the slash menu shows it.
+# when_to_use holds the requests that start Cairn from plain language.
+when_to_use: >
+  Use when the user wants to plan an idea, turn it into an epic, break work into
   features or tasks, design or record an epic's architecture ("how should we
   build epic #1?"), work on, pick up, or continue an item by number, link, or
   description ("work on #42", "pick up the next task", "work on the camera
