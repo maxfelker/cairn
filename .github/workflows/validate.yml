@@ -23,6 +23,10 @@ jobs:
       - name: Install Claude Code CLI
         run: npm install -g @anthropic-ai/claude-code@2.1.325
 
+      # Pinned with the Copilot install contract and smoke expectations.
+      - name: Install GitHub Copilot CLI
+        run: npm install -g @github/copilot@1.0.117-0
+
       # `plugin validate` is offline and needs no Claude authentication or
       # secrets. It checks both manifests and every skill under skills/.
       - name: Validate plugin
@@ -32,3 +36,7 @@ jobs:
       # temporary git repos and fake CLIs, never the network or a login.
       - name: Run tests
         run: node --test 'tests/*.test.js'
+
+      # Real plugin lifecycle checks with isolated state and no model call.
+      - name: Smoke test Copilot install
+        run: node tests/copilot-lifecycle.js
