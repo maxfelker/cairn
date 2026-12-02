@@ -585,9 +585,16 @@ discussion that prompted it.
 8. **Update the description.** When the feedback changed what the change
    does or how to test it, draft the description again and save it with
    `save-change`, as **Implement through a change** says.
-9. **Reply briefly** to the user: each piece of feedback, what you did,
+9. **Recommend the merge when nothing remains.** Run `get-change` again,
+   and wait for `checks.state` to leave `pending`. When no feedback is
+   unanswered, no question waits for an answer, and the checks passed, run
+   **Check readiness and merge**. It posts the verdict, and asks the
+   developer before it merges. When something remains, say what it is,
+   and do not recommend the merge.
+10. **Reply briefly** to the user: each piece of feedback, what you did,
    and a link to your reply. Name any question still waiting for an
-   answer, and a pending review of theirs.
+   answer, and a pending review of theirs. End with the readiness verdict
+   from step 9.
 
 ### Check readiness and merge
 
