@@ -4,7 +4,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { assertInstallState, isolatedProfile } = require('./copilot-lifecycle.js');
+const {
+  assertInstallState,
+  assertRunnableSkill,
+  assertCairnUnavailable,
+  assertUnrelatedState,
+  isolatedProfile,
+} = require('./copilot-lifecycle.js');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -70,4 +76,125 @@ test('Copilot install profiles isolate home and cache', () => {
   } finally {
     fs.rmSync(profile.root, { recursive: true, force: true });
   }
+});
+
+test('Copilot can execute the shared skill from a root containing spaces', () => {
+  const profile = isolatedProfile('path with spaces');
+  const skillRoot = path.join(profile.root, 'installed plugins', 'skills', 'cairn');
+  fs.mkdirSync(path.dirname(skillRoot), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'skills', 'cairn'), skillRoot, { recursive: true });
+  try {
+    assert.doesNotThrow(() => assertRunnableSkill(
+      'spaced path',
+      { path: skillRoot },
+      profile.env,
+    ));
+  } finally {
+    fs.rmSync(profile.root, { recursive: true, force: true });
+  }
+});
+
+test('shared instructions resolve an absolute host-provided skill root', () => {
+  const skill = fs.readFileSync(path.join(ROOT, 'skills', 'cairn', 'SKILL.md'), 'utf8');
+  const body = skill.split('---').slice(2).join('---');
+
+  assert.match(body, /Claude Code sets `CLAUDE_SKILL_DIR` to that directory/);
+  assert.match(body, /Copilot CLI exposes it as the `path` of the discovered `cairn` plugin skill/);
+  assert.match(body, /node "<skill-root>\/providers\/<provider>\.js"/);
+  assert.doesNotMatch(body, /\$\{CLAUDE_SKILL_DIR\}/);
+  assert.match(body, /host's native question or permission facility/);
+  assert.match(body, /denied host permission remains a denial/);
+});
+
+test('GitHub guidance keeps interaction and authentication host-neutral', () => {
+  const guidance = fs.readFileSync(
+    path.join(ROOT, 'skills', 'cairn', 'providers', 'github.md'),
+    'utf8',
+  );
+  const adapter = fs.readFileSync(
+    path.join(ROOT, 'skills', 'cairn', 'providers', 'github.js'),
+    'utf8',
+  );
+
+  assert.match(guidance, /node "<skill-root>\/providers\/github\.js"/);
+  assert.match(guidance, /In Copilot\s+CLI, present the same command/);
+  assert.match(adapter, /Run gh auth login in your host shell/);
+});
+
+test('representative eval prompts remain host-neutral Cairn workflows', () => {
+  const cases = [
+    ['01-setup-check', /is Cairn set up\?/],
+    ['02-plan-idea', /plan this idea:/],
+    ['04-unrelated-request', /Python function that reverses the words/],
+  ];
+  for (const [dir, prompt] of cases) {
+    const text = fs.readFileSync(path.join(ROOT, 'evals', dir, 'prompt.md'), 'utf8');
+    assert.match(text, prompt, dir);
+  }
+
+  const skill = fs.readFileSync(path.join(ROOT, 'skills', 'cairn', 'SKILL.md'), 'utf8');
+  assert.match(skill, /## Setup check/);
+  assert.match(skill, /## Workflows/);
+  assert.match(skill, /### Plan an idea/);
+  assert.match(skill, /Keep setup, questions, permissions, authentication, and recovery at the host/);
+});
+
+test('the model-backed Copilot smoke is opt-in and separate from CI', () => {
+  const workflow = fs.readFileSync(
+    path.join(ROOT, '.github', 'workflows', 'validate.yml'),
+    'utf8',
+  );
+  const smoke = fs.readFileSync(path.join(ROOT, 'tests', 'copilot-model-smoke.js'), 'utf8');
+
+  assert.doesNotMatch(workflow, /copilot-model-smoke/);
+  assert.match(smoke, /RUN_COPILOT_MODEL_SMOKE === '1'/);
+  assert.match(smoke, /premium-request checks/);
+});
+
+test('Copilot uninstall checks require fresh skill non-discovery', () => {
+  assert.doesNotThrow(() => assertCairnUnavailable('installed', {
+    plugins: [{ name: 'browser-use', source: 'builtin', enabled: false }],
+    skills: [{ name: 'automation-creator', source: 'custom', enabled: true }],
+    expectedSource: 'installed',
+  }));
+  assert.throws(() => assertCairnUnavailable('installed', {
+    plugins: [{ name: 'cairn', source: 'installed', enabled: true }],
+    skills: [{ name: 'cairn', source: 'plugin', enabled: true }],
+    expectedSource: 'installed',
+  }), /Cairn is still enabled/);
+});
+
+test('live uninstall leaves a disabled entry but no discoverable skill', () => {
+  assert.doesNotThrow(() => assertCairnUnavailable('live', {
+    plugins: [{ name: 'cairn', marketplace: 'cairn', source: 'live', enabled: false }],
+    skills: [],
+    expectedSource: 'live',
+  }));
+  assert.throws(() => assertCairnUnavailable('live', {
+    plugins: [],
+    skills: [],
+    expectedSource: 'live',
+  }), /disabled live plugin entry disappeared unexpectedly/);
+});
+
+test('Copilot lifecycle checks preserve unrelated plugins and marketplaces', () => {
+  const before = {
+    marketplaces: [
+      { name: 'cairn', isDefault: false },
+      { name: 'awesome-copilot', isDefault: true },
+    ],
+    plugins: [
+      { name: 'cairn', marketplace: 'cairn' },
+      { name: 'browser-use', marketplace: '' },
+    ],
+  };
+  const after = {
+    marketplaces: [{ name: 'awesome-copilot', isDefault: true }],
+    plugins: [{ name: 'browser-use', marketplace: '' }],
+  };
+  assert.doesNotThrow(() => assertUnrelatedState('uninstall', before, after));
+  assert.throws(() => assertUnrelatedState('uninstall', before, {
+    marketplaces: [],
+    plugins: after.plugins,
+  }), /marketplace awesome-copilot disappeared/);
 });

@@ -63,7 +63,7 @@ function target({ exec = run, cwd } = {}) {
   };
 }
 
-const LOGIN_FIX = 'Run gh auth login (in Claude Code, type: ! gh auth login), then ask again.';
+const LOGIN_FIX = 'Run gh auth login in your host shell, then ask again.';
 
 // Is gh logged in to github.com? `gh auth status --json` exits 0 either way,
 // so read the active account's state. Only login and state are read.
