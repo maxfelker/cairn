@@ -4,7 +4,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { assertInstallState, assertRunnableSkill, isolatedProfile } = require('./copilot-lifecycle.js');
+const {
+  assertInstallState,
+  assertRunnableSkill,
+  assertCairnUnavailable,
+  assertUnrelatedState,
+  isolatedProfile,
+} = require('./copilot-lifecycle.js');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -143,4 +149,52 @@ test('the model-backed Copilot smoke is opt-in and separate from CI', () => {
   assert.doesNotMatch(workflow, /copilot-model-smoke/);
   assert.match(smoke, /RUN_COPILOT_MODEL_SMOKE === '1'/);
   assert.match(smoke, /premium-request checks/);
+});
+
+test('Copilot uninstall checks require fresh skill non-discovery', () => {
+  assert.doesNotThrow(() => assertCairnUnavailable('installed', {
+    plugins: [{ name: 'browser-use', source: 'builtin', enabled: false }],
+    skills: [{ name: 'automation-creator', source: 'custom', enabled: true }],
+    expectedSource: 'installed',
+  }));
+  assert.throws(() => assertCairnUnavailable('installed', {
+    plugins: [{ name: 'cairn', source: 'installed', enabled: true }],
+    skills: [{ name: 'cairn', source: 'plugin', enabled: true }],
+    expectedSource: 'installed',
+  }), /Cairn is still enabled/);
+});
+
+test('live uninstall leaves a disabled entry but no discoverable skill', () => {
+  assert.doesNotThrow(() => assertCairnUnavailable('live', {
+    plugins: [{ name: 'cairn', marketplace: 'cairn', source: 'live', enabled: false }],
+    skills: [],
+    expectedSource: 'live',
+  }));
+  assert.throws(() => assertCairnUnavailable('live', {
+    plugins: [],
+    skills: [],
+    expectedSource: 'live',
+  }), /disabled live plugin entry disappeared unexpectedly/);
+});
+
+test('Copilot lifecycle checks preserve unrelated plugins and marketplaces', () => {
+  const before = {
+    marketplaces: [
+      { name: 'cairn', isDefault: false },
+      { name: 'awesome-copilot', isDefault: true },
+    ],
+    plugins: [
+      { name: 'cairn', marketplace: 'cairn' },
+      { name: 'browser-use', marketplace: '' },
+    ],
+  };
+  const after = {
+    marketplaces: [{ name: 'awesome-copilot', isDefault: true }],
+    plugins: [{ name: 'browser-use', marketplace: '' }],
+  };
+  assert.doesNotThrow(() => assertUnrelatedState('uninstall', before, after));
+  assert.throws(() => assertUnrelatedState('uninstall', before, {
+    marketplaces: [],
+    plugins: after.plugins,
+  }), /marketplace awesome-copilot disappeared/);
 });
