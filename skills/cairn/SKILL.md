@@ -1,9 +1,10 @@
 ---
 name: cairn
-description: >
-  Delegate software delivery while keeping the shared record in the team's SDLC
-  tool (GitHub Issues, pull requests, and releases) instead of local files. Use
-  when the user wants to plan an idea, turn it into an epic, break work into
+description: Plan and build using SDLC best practices in your backlog tool of choice
+# Keep the description to one sentence, because the slash menu shows it.
+# when_to_use holds the requests that start Cairn from plain language.
+when_to_use: >
+  Use when the user wants to plan an idea, turn it into an epic, break work into
   features or tasks, design or record an epic's architecture ("how should we
   build epic #1?"), work on, pick up, or continue an item by number, link, or
   description ("work on #42", "pick up the next task", "work on the camera
@@ -584,9 +585,16 @@ discussion that prompted it.
 8. **Update the description.** When the feedback changed what the change
    does or how to test it, draft the description again and save it with
    `save-change`, as **Implement through a change** says.
-9. **Reply briefly** to the user: each piece of feedback, what you did,
+9. **Recommend the merge when nothing remains.** Run `get-change` again,
+   and wait for `checks.state` to leave `pending`. When no feedback is
+   unanswered, no question waits for an answer, and the checks passed, run
+   **Check readiness and merge**. It posts the verdict, and asks the
+   developer before it merges. When something remains, say what it is,
+   and do not recommend the merge.
+10. **Reply briefly** to the user: each piece of feedback, what you did,
    and a link to your reply. Name any question still waiting for an
-   answer, and a pending review of theirs.
+   answer, and a pending review of theirs. End with the readiness verdict
+   from step 9.
 
 ### Check readiness and merge
 
