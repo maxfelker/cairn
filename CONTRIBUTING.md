@@ -118,6 +118,20 @@ facilities when available; workflow text and provider JSON contracts stay
 shared with Claude Code. A model smoke is not a reason to persist a token in a
 fixture or fallback to a second provider implementation.
 
+The deterministic Copilot lifecycle runner also verifies uninstall. It covers
+enabled and disabled local installs, copied and live sources, marketplace
+removal order, repeated uninstall behavior, fresh skill non-discovery, and
+preservation of unrelated state:
+
+```bash
+COPILOT_BIN=/path/to/copilot-1.0.117-0 node tests/copilot-lifecycle.js
+```
+
+The live uninstall check must leave the checkout files in place. The plugin
+entry may remain disabled until forced marketplace removal. If a contributor
+interrupts cleanup, rerun the native uninstall and then remove the
+marketplace with `--force`; never add a Cairn-owned file deletion step.
+
 ## Run the evals
 
 The evals in `evals/` check that everyday requests, such as "is Cairn set

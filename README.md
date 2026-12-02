@@ -172,6 +172,42 @@ For Copilot, run `copilot plugin marketplace update cairn` and then
 
 Your engineering context remains in GitHub even if you uninstall Cairn.
 
+### Uninstall Cairn from Copilot
+
+Uninstall the plugin before removing its marketplace:
+
+```bash
+copilot plugin uninstall cairn@cairn
+copilot plugin marketplace remove cairn --force
+```
+
+Copilot 1.0.117 removes a copied GitHub marketplace installation. A local
+marketplace installation has source `live`, so uninstall disables the plugin
+and may leave its entry visible in `copilot plugin list --json`; it never
+deletes the external checkout. In either case, start a fresh discovery check:
+
+```bash
+copilot plugin list --json
+copilot skill list --json
+copilot plugin marketplace list --json
+```
+
+The Cairn plugin must no longer be enabled, the `cairn` plugin skill must be
+absent, and the marketplace registration must be gone. Unrelated built-in
+plugins and marketplaces can remain.
+
+Marketplace removal without `--force` fails while an enabled Cairn plugin is
+installed. The lifecycle tests therefore verify that failed removal leaves
+the registration intact, uninstall Cairn first, and use `--force` for
+deterministic cleanup. A second `copilot plugin uninstall cairn@cairn` exits
+with status 1 and reports that Cairn is not installed; that is an already
+uninstalled result, not a failure to recover.
+
+Cairn has no separate local data store. If cleanup is interrupted, rerun
+uninstall, rerun forced marketplace removal if the registration remains, and
+check fresh plugin and skill discovery. Do not delete the live checkout as a
+substitute for Copilot's uninstall commands.
+
 ## Contributing
 
 See [CONTRIBUTING.md](https://github.com/maxfelker/cairn/blob/main/CONTRIBUTING.md) to contribute to Cairn.
