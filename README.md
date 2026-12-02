@@ -101,9 +101,9 @@ Start a step with its `/cairn:` command, or ask in your own words. Type `/cairn`
 | Implement a feature | `/cairn:work-on <item>` | Work on #2 |
 | Address review feedback | `/cairn:address-feedback <pull request>` | Address the feedback on #31 |
 | Review and merge | — | Is #31 ready? |
-| Create a release | — | Prepare a release |
+| Create a release | `/cairn:release [version]` | Prepare a release |
 
-Cairn requires human approval before merging pull requests or publishing releases.
+Cairn proposes the release version from the merged work. A version that you name, such as `/cairn:release v0.2.0`, is a hint. Cairn requires human approval before merging pull requests or publishing releases.
 
 ## Manage the plugin
 
