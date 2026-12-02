@@ -97,7 +97,7 @@ Start a step with its `/cairn:` command, or ask in your own words. Type `/cairn`
 | Create an epic | `/cairn:create-epic <idea>` | Plan this idea: `<paste your idea, notes, document links, website URLs, or file paths>` |
 | Define features | `/cairn:feature-breakdown <epic>` | Break down epic #1 into features |
 | Establish solutions architecture | `/cairn:architecture <epic>` | How should we build epic #1? |
-| Define technical tasks | — | Break down feature #2 into tasks |
+| Define technical tasks | `/cairn:task-breakdown <feature>` | Break down feature #2 into tasks |
 | Implement a feature | — | Work on #2 |
 | Address review feedback | — | Address the feedback on #31 |
 | Review and merge | — | Is #31 ready? |
