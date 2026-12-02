@@ -1,14 +1,15 @@
 # Contributing to Cairn
 
-Cairn is a Claude Code plugin: a manifest in `.claude-plugin/`, one core
-skill in `skills/cairn/`, and provider adapters in `skills/cairn/providers/`.
-Each `/cairn:` command is a small skill in `skills/<command>/`. It starts one
-workflow of the core skill, and keeps no workflow steps of its own.
+Cairn is a shared Claude Code and GitHub Copilot CLI plugin: a manifest in
+`.claude-plugin/`, one core skill in `skills/cairn/`, and provider adapters
+in `skills/cairn/providers/`. Each command is a small skill in
+`skills/<command>/`. It starts one workflow of the core skill, and keeps no
+workflow steps of its own.
 The work itself is tracked in this repository's issues. The
 [epic](https://github.com/maxfelker/cairn/issues/1) is the place to start.
 
 You need `git`, Node.js 18 or later, the [GitHub CLI](https://cli.github.com)
-logged in with `gh auth login`, and Claude Code.
+logged in with `gh auth login`, and Claude Code or GitHub Copilot CLI.
 
 ## Try a change
 
@@ -45,13 +46,39 @@ draft that stays blocks the real release with that tag.
 To check the install path a user takes, add your checkout as a local
 marketplace and install from it:
 
+For Claude Code:
+
 ```
 /plugin marketplace add ./
 /plugin install cairn@cairn
 ```
 
-Remove it again with `/plugin uninstall cairn@cairn` and
-`/plugin marketplace remove cairn`.
+For Copilot:
+
+```bash
+copilot plugin marketplace add "$PWD"
+copilot plugin install cairn@cairn
+copilot plugin list --json
+copilot skill list --json
+```
+
+The plugin list identifies the local source as `live`, and the skill list
+must contain the enabled plugin skill named `cairn`. Local development uses
+the marketplace flow; direct `copilot plugin install /path` is deprecated.
+Start a fresh Copilot session after installation or checkout changes.
+
+For an isolated real-install check, assign different temporary values to
+both `COPILOT_HOME` and `COPILOT_CACHE_HOME`. The runner below verifies the
+GitHub repository marketplace and the current local checkout:
+
+```bash
+node tests/copilot-lifecycle.js
+```
+
+The runner is pinned to Copilot CLI 1.0.117 and makes no model-backed call.
+Its JSON assertions allow unrelated built-in plugins and skills. A failed
+stage names marketplace registration, plugin installation, or skill
+discovery so contributors can diagnose the lifecycle boundary.
 
 ## Run what CI runs
 
@@ -67,6 +94,11 @@ The first checks the manifests and the skills. The second runs every test.
 heading that exists in `skills/cairn/SKILL.md`.
 The tests never reach GitHub: the adapters run against a mock `gh` in
 `tests/fake-gh/` and temporary git repositories.
+
+Run `node tests/copilot-lifecycle.js` separately to exercise real installs
+with isolated Copilot state. The plugin install and discovery checks do not
+invoke a model. `copilot -p` is only an optional manual smoke and consumes a
+premium request.
 
 ## Run the evals
 

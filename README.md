@@ -2,7 +2,7 @@
 
 **A shared software development lifecycle for humans and agents.**
 
-Cairn is a Claude Code plugin that helps you follow software development lifecycle (SDLC) best practices without repeatedly prompting your agent. It breaks down ideas into user-centric features and helps deliver them through software releases. It uses systems of record like GitHub to capture what was built and why decisions were made, so humans and agents can collaborate using the same tools.
+Cairn is an agentic CLI plugin for Claude Code and GitHub Copilot CLI. It helps you follow software development lifecycle (SDLC) best practices without repeatedly prompting your agent. It breaks down ideas into user-centric features and helps deliver them through software releases. It uses systems of record like GitHub to capture what was built and why decisions were made, so humans and agents can collaborate using the same tools.
 
 Cairn follows the principles described in [Sharing agentic context in your SDLC tools](https://maxfelker.com/article/sharing-agentic-context-in-your-sdlc-tools).
 
@@ -59,16 +59,25 @@ flowchart LR
 
 ## Get started
 
-Cairn currently supports Claude Code and GitHub. You need `git`, Node.js 18 or later, and the [GitHub CLI](https://cli.github.com).
+Cairn currently supports Claude Code, GitHub Copilot CLI, and GitHub. You need `git`, Node.js 18 or later, and the [GitHub CLI](https://cli.github.com).
 
 **1. Install Cairn**
 
-Run the following commands in Claude Code:
+In Claude Code:
 
 ```
 /plugin marketplace add maxfelker/cairn
 /plugin install cairn@cairn
 ```
+
+From your shell, outside a Copilot chat session:
+
+```bash
+copilot plugin marketplace add maxfelker/cairn
+copilot plugin install cairn@cairn
+```
+
+Both hosts consume the same Cairn marketplace package and shared skill.
 
 **2. Authenticate with GitHub**
 
@@ -80,10 +89,16 @@ Skip this step if you are already authenticated.
 
 **3. Verify your installation**
 
-Run the following command in Claude Code:
+Verify a Claude Code installation in the host:
 
 ```
 /plugin list cairn
+```
+
+Verify a Copilot installation:
+
+```bash
+copilot skill list --json
 ```
 
 ## How to use Cairn
@@ -118,6 +133,9 @@ Cairn proposes the release version from the merged work. A version that you name
 | Remove marketplace | `/plugin marketplace remove cairn` |
 
 Run the team install command in a shell in your repository, not in Claude Code. Then commit `.claude/settings.json`. Restart Claude Code after you update Cairn.
+
+For Copilot, run `copilot plugin marketplace update cairn` and then
+`copilot plugin update cairn@cairn`. Start a fresh session after an update.
 
 Your engineering context remains in GitHub even if you uninstall Cairn.
 
