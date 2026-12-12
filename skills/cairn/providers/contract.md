@@ -232,6 +232,7 @@ Tokens, token sources, and scopes never appear in output.
 | `MAIN_MISMATCH` | The release target is not the provider's latest `main`, or the clone's `main` differs from it. |
 | `CHECKS_FAILING` | A check on the `main` commit to release failed or has not finished. |
 | `PROVIDER_ERROR` | The provider or git rejected a change. The message carries its error text. |
+| `BAD_SETUP` | The clone's `.cairn` file cannot be read, or names a source Cairn cannot use. |
 
 ## Actions
 

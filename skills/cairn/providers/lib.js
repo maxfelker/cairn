@@ -31,6 +31,7 @@ const CODES = [
   'MAIN_MISMATCH',
   'CHECKS_FAILING',
   'PROVIDER_ERROR',
+  'BAD_SETUP',
 ];
 
 const ACTIONS = ['comment', 'create-item', 'label', 'link-child', 'push', 'propose-change', 'merge', 'release'];
@@ -99,6 +100,41 @@ function gitRemote({ exec = run, cwd } = {}) {
   // url.<base>.insteadOf rewrites, which can hide the provider's host.
   const url = exec('git', ['config', '--get', `remote.${remote}.url`], { cwd }).stdout.trim();
   return { ok: true, remote, url };
+}
+
+// The clone's setup file. It names the code source and the tracker source,
+// such as {"code": "github:octo/repo", "tracker": "jira:octo.atlassian.net/KAN"}.
+const SETUP_FILE = '.cairn';
+const SOURCE = /^([a-z][a-z0-9-]*):(.+)$/;
+
+// Read .cairn from the clone root. Without one, `setup` is null and the git
+// remote's provider fills both roles. A file that cannot be used is
+// BAD_SETUP, never a silent fallback.
+function readSetup({ exec = run, cwd } = {}) {
+  const top = exec('git', ['rev-parse', '--show-toplevel'], { cwd });
+  if (!top.ok) return { ok: true, setup: null, path: null };
+  const file = require('node:path').join(top.stdout.trim(), SETUP_FILE);
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return { ok: true, setup: null, path: file };
+    return fail('BAD_SETUP', `Cannot read ${file}: ${err.code || err.message}.`, `Fix the file's permissions, or delete ${SETUP_FILE} and set up Cairn again.`);
+  }
+  const bad = (why) => fail('BAD_SETUP', `${file} ${why}`, `Run Cairn's setup again, or write ${SETUP_FILE} as {"code": "github:OWNER/REPO", "tracker": "jira:SITE/PROJECT"}.`);
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return bad('is not valid JSON.');
+  }
+  const setup = {};
+  for (const role of ['code', 'tracker']) {
+    const m = data && typeof data[role] === 'string' ? SOURCE.exec(data[role].trim()) : null;
+    if (!m) return bad(`has no valid "${role}" source.`);
+    setup[role] = { adapter: m[1], target: m[2] };
+  }
+  return { ok: true, setup, path: file };
 }
 
 // Read a draft: one Markdown file whose first line is `# <title>`. The rest
@@ -224,4 +260,4 @@ function cli(commands, argv, { stdout = process.stdout, stderr = process.stderr 
   return result.ok ? 0 : 1;
 }
 
-module.exports = { CODES, ACTIONS, COMMANDS, KINDS, ROLES, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, words, matchItems };
+module.exports = { CODES, ACTIONS, COMMANDS, KINDS, ROLES, SETUP_FILE, readSetup, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, words, matchItems };
