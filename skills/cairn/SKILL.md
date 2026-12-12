@@ -25,7 +25,7 @@ allowed-tools:
   - Bash(node "${CLAUDE_SKILL_DIR}/next.js":*)
   - Bash(node "${CLAUDE_SKILL_DIR}/architecture.js":*)
   - Bash(node "${CLAUDE_SKILL_DIR}/release.js":*)
-  - Bash(node "${CLAUDE_SKILL_DIR}/providers/github.js":*)
+  - Bash(node "${CLAUDE_SKILL_DIR}/cairn.js":*)
   - Bash(git status:*)
   - Bash(git log:*)
   - Bash(git diff:*)
@@ -46,10 +46,11 @@ next step and does it.
 - **Tickets explain why. Pull requests show how.** The ticket holds the
   requirements and the discussion. The pull request stays focused on the
   change and links back to its ticket.
-- **Cairn keeps no state outside the SDLC tool.** It writes no config, cache,
-  or plan files to the user's machine or repository. That is why uninstalling
-  is one command and leaves nothing behind. Another person or agent can pick
-  the work up from the tool alone.
+- **Cairn keeps no state outside the SDLC tool.** It writes no cache or plan
+  files to the user's machine or repository. Its one file is `.cairn`, which
+  names the code source and the tracker source of a clone, and which the
+  developer keeps out of git. That is why uninstalling is one command.
+  Another person or agent can pick the work up from the tool alone.
 - **Use the user's own access.** Use the provider's official CLI, already
   logged in. Never ask for, read, or store tokens.
 - **Safe defaults.** Keep unrelated local changes. Respect branch protections,
@@ -61,20 +62,39 @@ next step and does it.
 Cairn's workflow is the same for every SDLC tool. Each provider is an
 adapter in `providers/` that implements one contract
 ([providers/contract.md](providers/contract.md)) with that tool's own CLI or
-API. Find the provider from the repository's remote URL, then read its
-reference file:
+API. The contract has two roles. The **tracker** holds the work items and
+their comments. The **code host** holds the branches, the changes, and the
+releases. One tool can fill both roles.
 
-| Remote host  | Reference                                  |
-|--------------|--------------------------------------------|
-| `github.com` | [providers/github.md](providers/github.md) |
+A clone's `.cairn` file names the source for each role:
 
-If the host is not listed, tell the user which providers Cairn supports.
+```json
+{"code": "github:OWNER/REPO", "tracker": "jira:SITE/PROJECT"}
+```
 
-Run an adapter command like this:
+Without `.cairn`, the provider of the repository's remote URL fills both
+roles. Read the reference file of each provider the clone uses:
+
+| Provider | Found from | Roles | Reference |
+|---|---|---|---|
+| `github` | remote host `github.com` | tracker, code host | [providers/github.md](providers/github.md) |
+| `jira` | `.cairn` only | tracker | [providers/jira.md](providers/jira.md) |
+
+If the remote host is not `github.com`, tell the user which providers Cairn
+supports.
+
+Run every adapter command through Cairn's router, which runs it on the
+adapter for its role:
 
 ```
-node "<skill-root>/providers/<provider>.js" <command> [args]
+node "<skill-root>/cairn.js" <command> [args]
 ```
+
+The router sends a command on a Jira key, such as `KAN-12`, to the tracker,
+and a command on a number to the code host. With two providers, `target`,
+`auth`, `check`, and `access` without `--for` return both results, as
+`tracker` and `codeHost`. A `.cairn` that cannot be used fails with
+`BAD_SETUP`: show its `message` and `fix`.
 
 Resolve `<skill-root>` once from the host's installed location for this
 `SKILL.md`. Claude Code sets `CLAUDE_SKILL_DIR` to that directory. GitHub
@@ -89,6 +109,24 @@ commands. Copilot enforces permissions through its own host boundary.
 Each command prints one JSON object. If `ok` is false, show the user its
 `message` and `fix`. Use adapter commands for everything they cover. Do not
 improvise the provider's own commands for the same thing.
+
+### Set up a tracker
+
+Use this when the user wants the work items in another tool than the code
+("use Jira for the tickets"), and when a clone has no `.cairn` and the user
+names a tracker that the remote's provider is not.
+
+1. **Ask for the sources** the user has not given: the code source, such as
+   `github:OWNER/REPO`, and the tracker source, such as
+   `jira:example.atlassian.net/KAN`.
+2. **Write them.** Run `setup --code <source> --tracker <source>`. It
+   checks that both sources match the clone and that both logins work,
+   then writes `.cairn`. When a check fails, it writes nothing: show its
+   `message` and `fix`.
+3. **Keep `.cairn` out of git.** When `ignored` is false, ask the developer
+   to add `.cairn` to `.gitignore`. Cairn never edits `.gitignore`. A team
+   may commit `.cairn` instead, but Cairn recommends against it.
+4. **Run the setup check.**
 
 ## Host interactions
 
@@ -213,14 +251,17 @@ result. Do not stop at the first gap.
    Fix: `cd` into a clone of the repository, or clone it first.
 4. **Has a remote:** `git remote` lists at least one remote (prefer `origin`).
    Fix: add the repository's URL with `git remote add origin <url>`.
-5. **Provider supported:** the remote host appears in the provider table.
+5. **Provider supported:** with `.cairn`, both of its sources name a
+   provider in the provider table. Without it, the remote host appears in
+   the provider table.
    Fix: none for now. Say which providers are supported.
-6. **Provider ready:** run the adapter's `check` command. Report each of
-   its parts:
+6. **Provider ready:** run `check`. With two providers, report the code
+   host and the tracker on separate lines. Report each of their parts:
    - `auth`: the provider CLI is installed and logged in, and as whom;
    - `target`: which project the work goes to;
    - `access`: the user's permission, and any contract actions it does not
-     allow.
+     allow. Jira reports the permission `unverified`, because its CLI
+     cannot read it: say that Jira refuses what the login may not do.
 
 If check 4 or 5 fails, you cannot pick a provider. Run `auth` for every
 provider in the table instead, so the user still learns whether its CLI is
@@ -240,7 +281,9 @@ Example:
 ✓ Node.js 22.11.0
 ✓ Inside a git clone
 ✓ Remote: origin (octo/repo)
-✓ Provider CLI logged in as octo
+✓ Code host: GitHub CLI logged in as octo
+✓ Tracker: TWG CLI logged in to octo.atlassian.net, project KAN
+  (Jira permission unverified: Jira refuses what your login may not do)
 ⚠ READ access to octo/repo: you can comment and create items, but not
   label, link, push, or open changes for review
   Fix: ask a repository admin for WRITE access.
@@ -823,7 +866,7 @@ must reach the same step.
 3. **Choose the step.** Pipe the same `get-item` result to `next.js -`:
 
    ```
-   node "<skill-root>/providers/<provider>.js" get-item --id <id> | node "<skill-root>/next.js" -
+   node "<skill-root>/cairn.js" get-item --id <id> | node "<skill-root>/next.js" -
    ```
 
    When the item's `changes` include an open change, read it first with

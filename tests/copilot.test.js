@@ -100,7 +100,7 @@ test('shared instructions resolve an absolute host-provided skill root', () => {
 
   assert.match(body, /Claude Code sets `CLAUDE_SKILL_DIR` to that directory/);
   assert.match(body, /Copilot CLI exposes it as the `path` of the discovered `cairn` plugin skill/);
-  assert.match(body, /node "<skill-root>\/providers\/<provider>\.js"/);
+  assert.match(body, /node "<skill-root>\/cairn\.js"/);
   assert.doesNotMatch(body, /\$\{CLAUDE_SKILL_DIR\}/);
   assert.match(body, /host's native question or permission facility/);
   assert.match(body, /denied host permission remains a denial/);

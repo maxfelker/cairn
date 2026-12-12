@@ -59,7 +59,7 @@ flowchart LR
 
 ## Get started
 
-Cairn currently supports Claude Code, GitHub Copilot CLI, and GitHub. You need `git`, Node.js 18 or later, and the [GitHub CLI](https://cli.github.com).
+Cairn currently supports Claude Code, GitHub Copilot CLI, GitHub, and Jira as a tracker for work items. You need `git`, Node.js 18 or later, and the [GitHub CLI](https://cli.github.com).
 
 **1. Install Cairn**
 
@@ -87,7 +87,26 @@ gh auth login
 
 Skip this step if you are already authenticated.
 
-**3. Verify your installation**
+**3. Keep tickets in Jira (optional)**
+
+Cairn can keep the work items in Jira while the code stays on GitHub.
+Install the [TWG CLI](https://developer.atlassian.com/cloud/twg-cli/getting-started/installation/)
+and run `twg setup` to sign in to your Atlassian site. Then ask Cairn to use
+Jira for the tickets. Cairn checks both logins and writes a `.cairn` file in
+your clone:
+
+```json
+{"code": "github:OWNER/REPO", "tracker": "jira:example.atlassian.net/KAN"}
+```
+
+Jira support arrives in steps. This version sets up the clone and checks
+both logins. Planning and work item commands on Jira report that they are
+not supported yet.
+
+Add `.cairn` to your `.gitignore`. Cairn does not edit `.gitignore` for you.
+You can commit `.cairn` to share one setup, but we recommend against it.
+
+**4. Verify your installation**
 
 Verify a Claude Code installation in the host:
 
@@ -170,7 +189,7 @@ Run the team install command in a shell in your repository, not in Claude Code. 
 For Copilot, run `copilot plugin marketplace update cairn` and then
 `copilot plugin update cairn@cairn`. Start a fresh session after an update.
 
-Your engineering context remains in GitHub even if you uninstall Cairn.
+Your engineering context remains in GitHub, or in Jira, even if you uninstall Cairn. Uninstalling leaves the `.cairn` file in each clone that has one. Delete it if you no longer need it.
 
 ### Uninstall Cairn from Copilot
 
