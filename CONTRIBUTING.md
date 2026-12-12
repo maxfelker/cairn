@@ -2,7 +2,10 @@
 
 Cairn is a shared Claude Code and GitHub Copilot CLI plugin: a manifest in
 `.claude-plugin/`, one core skill in `skills/cairn/`, and provider adapters
-in `skills/cairn/providers/`. Each command is a small skill in
+in `skills/cairn/providers/`. Each adapter fills one or both roles of the
+contract: the tracker, for work items, and the code host, for changes and
+releases. The router, `skills/cairn/cairn.js`, reads a clone's `.cairn` file
+and runs each command on the adapter for its role. Each command is a small skill in
 `skills/<command>/`. It starts one workflow of the core skill, and keeps no
 workflow steps of its own.
 The work itself is tracked in this repository's issues. The

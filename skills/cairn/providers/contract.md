@@ -15,8 +15,9 @@ A provider is two files in this folder:
 Add the adapter to the `allowed-tools` list in `SKILL.md`, so users are not
 prompted each time Cairn runs it.
 
-`tests/contract.test.js` runs every adapter in this folder against this
-contract. A new provider is done when it passes.
+`tests/contract.test.js` runs every adapter in this folder against the
+commands of the roles it fills (see Roles). A new provider is done when it
+passes.
 
 ## Commands
 
@@ -52,6 +53,24 @@ parent) before it changes anything.
 Providers record the kind natively where they can (an issue type or work
 item type), and fall back to a label or category otherwise. Results report
 which with `via`.
+
+## Roles
+
+An SDLC tool can fill one role or both. The tracker holds the work items
+and their comments. The code host holds the branches, the changes, and the
+releases. A team can keep its code in one tool and its work items in
+another, such as code on GitHub and work items in Jira.
+
+Each adapter exports `roles`, the roles it fills, and implements every
+command and action of those roles. The commands in both roles are the setup
+commands and `comment`, which posts on a work item or on a change.
+
+| Role | Commands | Actions |
+|---|---|---|
+| `tracker` | `target`, `auth`, `access`, `check`, `comment`, `find-item`, `get-item`, `list-items`, `order-children`, `save-item` | `comment`, `create-item`, `label`, `link-child` |
+| `code` | `target`, `auth`, `access`, `check`, `comment`, `start-change`, `push-change`, `save-change`, `get-change`, `get-image`, `reply`, `merge-change`, `list-changes`, `publish-release` | `comment`, `push`, `propose-change`, `merge`, `release` |
+
+Only a tracker maps the kinds.
 
 ## Changes
 
@@ -213,6 +232,7 @@ Tokens, token sources, and scopes never appear in output.
 | `MAIN_MISMATCH` | The release target is not the provider's latest `main`, or the clone's `main` differs from it. |
 | `CHECKS_FAILING` | A check on the `main` commit to release failed or has not finished. |
 | `PROVIDER_ERROR` | The provider or git rejected a change. The message carries its error text. |
+| `BAD_SETUP` | The clone's `.cairn` file cannot be read, or names a source Cairn cannot use. |
 
 ## Actions
 
