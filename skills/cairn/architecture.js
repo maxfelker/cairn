@@ -26,6 +26,9 @@
 
 'use strict';
 
+// An item's short reference: #12 for a number, and any other id as it is.
+const short = (id) => (/^\d+$/.test(String(id)) ? `#${id}` : String(id));
+
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
@@ -76,7 +79,7 @@ function status({ comments = [], children = [] }) {
   const open = children.filter((c) => c.state !== 'closed');
   const features = open.map((c) => ({ id: c.id, title: c.title }));
   const covers = coversLine(features);
-  const ref = (f) => `#${f.id} "${f.title}"`;
+  const ref = (f) => `${short(f.id)} "${f.title}"`;
   // The newest version is the architecture. Earlier versions stay as history.
   const found = comments.filter((c) => lines(c.body).some((l) => l.trim() === MARKER)).pop();
   const base = { ok: true, features, covers };

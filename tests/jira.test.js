@@ -51,7 +51,7 @@ function jiraClone({ tracker = `jira:${SITE}/KAN`, state = {}, twg = true } = {}
   const env = { HOME: root, PATH: [...(twg ? [FAKE_TWG_DIR] : []), bin, path.dirname(process.execPath)].join(path.delimiter), FAKE_TWG_STATE: stateFile };
   const runFile = (file, ...args) => {
     const r = spawnSync(process.execPath, [file, ...args], { cwd, env, encoding: 'utf8' });
-    return { status: r.status, out: JSON.parse(r.stdout), stderr: r.stderr };
+    return { status: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
   };
   return {
     run: (...args) => runFile(JIRA, ...args),
@@ -121,10 +121,10 @@ test('check reports target, auth, and access, and stops at the first failure', (
   assert.equal(out.access.code, 'NOT_LOGGED_IN');
 });
 
-test('work item commands say that Jira does not support them yet', () => {
-  const { out } = jiraClone().run('get-item', '--id', 'KAN-1');
+test('commands not built yet say that Jira does not support them yet', () => {
+  const { out } = jiraClone().run('save-item', '--kind', 'epic', '--file', '-');
   assert.equal(out.code, 'PROVIDER_ERROR');
-  assert.match(out.message, /cannot run get-item on Jira yet/);
+  assert.match(out.message, /cannot run save-item on Jira yet/);
 });
 
 test('the router runs the setup checks on Jira as the tracker', () => {
@@ -155,4 +155,85 @@ test('kindSpecs maps the kinds of a company-managed project, with Story as the f
 
 test('kindSpecs leaves out a kind the project has no type for', () => {
   assert.deepEqual(kindSpecs([{ name: 'Task', hierarchyLevel: 0, subtask: false }]), { bug: { via: 'label', type: 'Task', label: 'bug' } });
+});
+
+// --- Work items ---
+
+const ADF_SAMPLE = require('./fake-twg/adf-sample.json');
+
+test('adfToMarkdown writes Jira\'s real document format back as the Markdown that was saved', () => {
+  const { adfToMarkdown } = require(JIRA);
+  assert.equal(adfToMarkdown(ADF_SAMPLE.description), '## What success looks like\n\nA developer can test the **spike** with `inline code`.\n\n- bullet one\n- bullet two\n\n## Acceptance Criteria\n\n1. First criterion\n2. Second criterion');
+  assert.match(adfToMarkdown(ADF_SAMPLE.comment), /^## Build order\n\n1\. KAN-1\n2\. KAN-2$/m);
+  assert.equal(adfToMarkdown(null), '');
+});
+
+// A planned epic, a feature, and two tasks listed out of creation order.
+const PLAN = {
+  types: TEAM_TYPES,
+  items: [
+    { key: 'KAN-1', type: 'Epic', summary: 'Shoppers can pay at the till', description: '## Acceptance Criteria\n\n1. KAN-2' },
+    { key: 'KAN-2', type: 'Feature', summary: 'A shopper can pay by card', parent: 'KAN-1', description: '## Acceptance Criteria\n\n1. KAN-4\n2. KAN-3',
+      comments: [{ id: '100', body: 'A teammate asks a question.' }, { id: '101', body: '**Decision:** Cards only.' }],
+      properties: { 'cairn.comments': { 101: { key: null, hash: 'h' } } } },
+    { key: 'KAN-3', type: 'Subtask', summary: 'Add the card reader', parent: 'KAN-2', done: true },
+    { key: 'KAN-4', type: 'Subtask', summary: 'Add the payment screen', parent: 'KAN-2' },
+    { key: 'KAN-5', type: 'Task', summary: 'Card reader beeps twice', labels: ['bug'] },
+  ],
+};
+
+test('get-item reads a work item, its Cairn comments, and its children in the planned order', () => {
+  const { out } = jiraClone({ state: PLAN }).run('get-item', '--id', 'KAN-2');
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.item, { id: 'KAN-2', url: `https://${SITE}/browse/KAN-2`, title: 'A shopper can pay by card', kind: 'feature', state: 'open', body: '## Acceptance Criteria\n\n1. KAN-4\n2. KAN-3', images: [], parent: 'KAN-1' });
+  assert.deepEqual(out.children, [
+    { id: 'KAN-4', title: 'Add the payment screen', kind: 'task', state: 'open' },
+    { id: 'KAN-3', title: 'Add the card reader', kind: 'task', state: 'closed' },
+  ]);
+  assert.deepEqual(out.comments.map((c) => [c.id, c.cairn, c.body]), [
+    ['100', false, 'A teammate asks a question.'],
+    ['101', true, '**Decision:** Cards only.\n\n<!-- cairn -->'],
+  ]);
+  assert.equal(out.comments[0].url, `https://${SITE}/browse/KAN-2?focusedCommentId=100`);
+  assert.deepEqual(out.changes, []);
+});
+
+test('get-item gives next.js the first open task of a feature, by the feature\'s list', () => {
+  const c = jiraClone({ state: PLAN });
+  const item = c.run('get-item', '--id', 'KAN-2').out;
+  const r = spawnSync(process.execPath, [path.join(SKILL, 'next.js'), '-'], { input: JSON.stringify(item), encoding: 'utf8' });
+  const step = JSON.parse(r.stdout);
+  assert.equal(step.step, 'work-on-child');
+  assert.equal(step.item.id, 'KAN-4');
+  assert.match(step.reason, /^KAN-4 "Add the payment screen"/);
+});
+
+test('get-item is TARGET_UNAVAILABLE for a missing key, and refuses a number', () => {
+  const c = jiraClone({ state: PLAN });
+  assert.equal(c.run('get-item', '--id', 'KAN-99').out.code, 'TARGET_UNAVAILABLE');
+  assert.equal(c.run('get-item', '--id', '12').status, 2);
+});
+
+test('list-items lists open items of a kind, and a bug by its label', () => {
+  const c = jiraClone({ state: PLAN });
+  assert.deepEqual(c.run('list-items', '--kind', 'task').out.items.map((i) => i.id), ['KAN-4']);
+  const bugs = c.run('list-items', '--kind', 'bug').out;
+  assert.equal(bugs.via, 'label');
+  assert.deepEqual(bugs.items, [{ id: 'KAN-5', url: `https://${SITE}/browse/KAN-5`, title: 'Card reader beeps twice' }]);
+});
+
+test('find-item finds a key, a browse link, and a description', () => {
+  const c = jiraClone({ state: PLAN });
+  const byKey = c.run('find-item', '--query', 'kan-2').out;
+  assert.equal(byKey.exact, true);
+  assert.equal(byKey.matches[0].id, 'KAN-2');
+  assert.equal(c.run('find-item', '--query', `https://${SITE}/browse/KAN-4`).out.matches[0].id, 'KAN-4');
+  const byText = c.run('find-item', '--query', 'the payment screen').out;
+  assert.deepEqual([byText.exact, byText.matches[0].id], [true, 'KAN-4']);
+});
+
+test('find-item refuses a link to another site, and a key in another project', () => {
+  const c = jiraClone({ state: PLAN });
+  assert.equal(c.run('find-item', '--query', 'https://other.atlassian.net/browse/KAN-2').out.code, 'NOT_THIS_PROVIDER');
+  assert.equal(c.run('find-item', '--query', 'ABC-2').out.code, 'NOT_THIS_PROVIDER');
 });

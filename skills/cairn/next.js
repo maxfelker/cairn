@@ -25,6 +25,9 @@
 
 'use strict';
 
+// An item's short reference: #12 for a number, and any other id as it is.
+const short = (id) => (/^\d+$/.test(String(id)) ? `#${id}` : String(id));
+
 const fs = require('node:fs');
 const architecture = require('./architecture.js');
 
@@ -56,7 +59,7 @@ function plural(n, word) {
 function nextStep({ item, children = [], changes = [], comments = [] }, change = null) {
   const self = { id: item.id, title: item.title, kind: item.kind };
   const step = (name, reason, target = self) => ({ ok: true, step: name, item: target, reason });
-  const ref = (i) => `#${i.id} "${i.title}"`;
+  const ref = (i) => `${short(i.id)} "${i.title}"`;
 
   // An open change continues, unless it has feedback to answer first.
   const continueChange = (open) => {
@@ -64,10 +67,10 @@ function nextStep({ item, children = [], changes = [], comments = [] }, change =
       const u = unanswered(comments, change);
       if (u.threads || u.comments) {
         const parts = [u.threads && plural(u.threads, 'review thread'), u.comments && plural(u.comments, 'comment')].filter(Boolean);
-        return step('address-feedback', `#${open.id}, the change for ${ref(item)}, has ${parts.join(' and ')}.`);
+        return step('address-feedback', `${short(open.id)}, the change for ${ref(item)}, has ${parts.join(' and ')}.`);
       }
     }
-    return step('continue-change', `${ref(item)} already has an open change, #${open.id}.`);
+    return step('continue-change', `${ref(item)} already has an open change, ${short(open.id)}.`);
   };
 
   if (item.state === 'closed') return step('done', `${ref(item)} is closed.`);

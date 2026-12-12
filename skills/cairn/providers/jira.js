@@ -5,7 +5,7 @@
 
 'use strict';
 
-const { KINDS, run, fail, flags, cli, readSetup } = require('./lib.js');
+const { KINDS, run, fail, flags, cli, readSetup, matchItems } = require('./lib.js');
 
 const PROVIDER = 'jira';
 const ROLES = ['tracker'];
@@ -180,6 +180,221 @@ function check({ exec = run, cwd } = {}) {
   return { ...head, target: t, auth: a, access: acc };
 }
 
+// --- Work items ---
+
+const KEY = /^([A-Z][A-Z0-9_]+)-(\d+)$/;
+
+// Jira stores descriptions and comments in its own document format (ADF).
+// This writes one back as Markdown, in the forms Cairn's drafts use, so a
+// saved draft reads back the same.
+function adfToMarkdown(node) {
+  if (!node) return '';
+  const inline = (nodes = []) => nodes.map((n) => {
+    if (n.type === 'hardBreak') return '\n';
+    if (n.type === 'mention') return (n.attrs && n.attrs.text) || '';
+    if (n.type === 'inlineCard') return (n.attrs && n.attrs.url) || '';
+    if (n.type === 'emoji') return (n.attrs && n.attrs.text) || '';
+    let text = n.text || '';
+    for (const m of n.marks || []) {
+      if (m.type === 'code') text = `\`${text}\``;
+      else if (m.type === 'strong') text = `**${text}**`;
+      else if (m.type === 'em') text = `_${text}_`;
+      else if (m.type === 'strike') text = `~~${text}~~`;
+      else if (m.type === 'link') text = `[${text}](${m.attrs.href})`;
+    }
+    return text;
+  }).join('');
+  const indent = (text, pad) => text.split('\n').map((l, i) => (i && l ? pad + l : l)).join('\n');
+  const block = (n) => {
+    const kids = n.content || [];
+    switch (n.type) {
+      case 'doc': return kids.map(block).filter((b) => b !== '').join('\n\n');
+      case 'paragraph': return inline(kids);
+      case 'heading': return `${'#'.repeat((n.attrs && n.attrs.level) || 1)} ${inline(kids)}`;
+      case 'bulletList': return kids.map((li) => `- ${indent(listItem(li), '  ')}`).join('\n');
+      case 'orderedList': {
+        const start = (n.attrs && n.attrs.order) || 1;
+        return kids.map((li, i) => { const p = `${start + i}. `; return p + indent(listItem(li), ' '.repeat(p.length)); }).join('\n');
+      }
+      case 'codeBlock': return `\`\`\`${(n.attrs && n.attrs.language) || ''}\n${kids.map((k) => k.text || '').join('')}\n\`\`\``;
+      case 'blockquote': return kids.map(block).join('\n\n').split('\n').map((l) => `> ${l}`).join('\n');
+      case 'rule': return '---';
+      default: return kids.length ? kids.map(block).join('\n\n') : inline([n]);
+    }
+  };
+  const listItem = (li) => (li.content || []).map((k) => (k.type.endsWith('List') ? block(k) : block(k))).join('\n');
+  return block(node).trim();
+}
+
+// The same Markdown, whatever line endings and blank lines it came with.
+const sameText = (a, b) => normal(a) === normal(b);
+function normal(text) {
+  return String(text || '').replace(/\r\n/g, '\n').split('\n').map((l) => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+const browse = (t, key) => `https://${t.site}/browse/${key}`;
+const isDone = (fields) => ((fields.status && fields.status.statusCategory) || fields.statusCategory || {}).key === 'done';
+
+// The contract kind of a work item: its type, or the bug label on the
+// type a bug falls back to.
+function kindOf(issue, specs) {
+  const type = issue.issuetype && issue.issuetype.name;
+  const labels = issue.labels || [];
+  for (const kind of KINDS) {
+    const s = specs[kind];
+    if (s && s.type === type && (s.via === 'type' || labels.includes(s.label))) return kind;
+  }
+  return null;
+}
+
+// JQL for open items of a kind.
+function kindJql(t, spec) {
+  const label = spec.via === 'label' ? ` AND labels = "${spec.label}"` : '';
+  return `project = ${t.project} AND issuetype = "${spec.type}"${label} AND statusCategory != Done ORDER BY created ASC`;
+}
+
+// Run a JQL query. Returns the issues, at most the first 100.
+// shortcut: reads one page of 100 items, page with --after when a project needs more.
+function query(ctx, t, jql, what) {
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'query', '--jql', jql, '--fields', 'summary,status,issuetype,labels,parent', '--limit', '100']);
+  if (!r.ok) return twgFailed(r, t, what);
+  return { ok: true, issues: (parse(r).data || {}).issues || [] };
+}
+
+// One work item, by key.
+function getIssue(ctx, t, key, args = []) {
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'get', key, ...args]);
+  if (!r.ok) {
+    if (/does not exist|not have permission|not found/i.test(twgMessage(r))) {
+      return fail('TARGET_UNAVAILABLE', `${key} was not found in ${t.target}, or your login cannot see it.`, 'Check the work item key.');
+    }
+    return twgFailed(r, t, `reading ${key}`);
+  }
+  const data = parse(r).data;
+  return { ok: true, issue: Array.isArray(data) ? data[0] : data };
+}
+
+// Cairn's comment map, kept on the work item as a hidden property:
+// {"<comment id>": {key, hash, hidden}}. Empty when the item has none.
+const PROPERTY = 'cairn.comments';
+function readMarks(ctx, t, key) {
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'property', 'get', '--issue-id', key, '--property-key', PROPERTY]);
+  if (r.ok) return { ok: true, marks: (parse(r).data || {}).value || {} };
+  if (/does not exist/i.test(twgMessage(r))) return { ok: true, marks: {} };
+  return twgFailed(r, t, `reading Cairn's comments on ${key}`);
+}
+
+// A Cairn comment's body as Cairn wrote it: the hidden lines Jira cannot
+// keep, such as the marker and an architecture's covers line, come back
+// from the property, so architecture.js reads it as it reads GitHub's.
+function commentBody(markdown, mark) {
+  if (!mark) return markdown;
+  const marker = mark.key ? `<!-- cairn key=${mark.key} -->` : '<!-- cairn -->';
+  return [markdown, ...(mark.hidden || []), marker].join('\n\n');
+}
+
+// Children in the parent's planned order: the order the parent's body
+// lists their keys, as for a feature's tasks. The rest follow, oldest first.
+function inBodyOrder(children, body) {
+  const listed = [...String(body).matchAll(/\b([A-Z][A-Z0-9_]+-\d+)\b/g)].map((m) => m[1]);
+  const rank = (c) => { const i = listed.indexOf(c.id); return i < 0 ? listed.length : i; };
+  return children.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map((x) => x.c);
+}
+
+function getItem({ exec = run, cwd, id } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const got = getIssue(ctx, t, id, ['--full']);
+  if (!got.ok) return got;
+  const kinds = projectKinds(ctx, t);
+  if (!kinds.ok) return kinds;
+  const marks = readMarks(ctx, t, id);
+  if (!marks.ok) return marks;
+  const kids = query(ctx, t, `parent = ${id} ORDER BY created ASC`, `reading the children of ${id}`);
+  if (!kids.ok) return kids;
+
+  const i = got.issue;
+  const body = adfToMarkdown(i.description);
+  const comments = (i.comments || (i.comment && i.comment.comments) || []).map((c) => {
+    const mark = marks.marks[c.id];
+    return {
+      id: String(c.id),
+      author: c.author && c.author.displayName,
+      body: commentBody(adfToMarkdown(c.body), mark),
+      url: `${browse(t, i.key)}?focusedCommentId=${c.id}`,
+      at: c.created,
+      cairn: Boolean(mark),
+      images: [],
+    };
+  });
+  const children = kids.issues.map((c) => ({ id: c.key, title: c.summary, kind: kindOf(c, kinds.specs), state: isDone(c) ? 'closed' : 'open' }));
+  return {
+    ok: true,
+    provider: PROVIDER,
+    // shortcut: no images yet, because get-image cannot download Jira attachments; add both together.
+    item: { id: i.key, url: browse(t, i.key), title: i.summary, kind: kindOf(i, kinds.specs), state: isDone(i) ? 'closed' : 'open', body, images: [], parent: (i.parent && i.parent.key) || null },
+    comments,
+    children: inBodyOrder(children, body),
+    changes: [],
+  };
+}
+
+// Open items of one kind, oldest first.
+function listItems({ exec = run, cwd, kind } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const kinds = projectKinds(ctx, t);
+  if (!kinds.ok) return kinds;
+  const spec = kinds.specs[kind];
+  if (!spec) return noKind(kind, t);
+  const res = query(ctx, t, kindJql(t, spec), `listing ${kind} work items`);
+  if (!res.ok) return res;
+  return { ok: true, provider: PROVIDER, kind, via: spec.via, items: res.issues.map((i) => ({ id: i.key, url: browse(t, i.key), title: i.summary })) };
+}
+
+// Turn what the user said into a work item in this project: a key, a
+// browse link, or a description matched against open item titles.
+function findItem({ exec = run, cwd, query: text0 } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const text = text0.trim();
+  const done = (matches, exact) => ({ ok: true, provider: PROVIDER, query: text, matches, exact });
+  const kinds = projectKinds(ctx, t);
+  if (!kinds.ok) return kinds;
+  const toMatch = (i) => ({ id: i.key, title: i.summary, kind: kindOf(i, kinds.specs), state: isDone(i) ? 'closed' : 'open', url: browse(t, i.key) });
+
+  let key = KEY.test(text.toUpperCase()) ? text.toUpperCase() : null;
+  if (!key && /^https?:\/\//i.test(text)) {
+    let url;
+    try {
+      url = new URL(text);
+    } catch {
+      url = null;
+    }
+    const m = url && /^\/browse\/([A-Za-z][A-Za-z0-9_]+-\d+)\/?$/.exec(url.pathname);
+    if (!url || url.hostname.toLowerCase() !== t.site) {
+      return fail('NOT_THIS_PROVIDER', `${text} is not on ${t.site}, the Jira site this clone works on.`, `Give a work item in ${t.target}, or run Cairn from a clone set up for that site.`);
+    }
+    if (!m) return fail('TARGET_UNAVAILABLE', `${text} is not a link to a work item.`, `Link to a work item, such as ${browse(t, `${t.project}-1`)}.`);
+    key = m[1].toUpperCase();
+  }
+  if (key) {
+    if (KEY.exec(key)[1] !== t.project) {
+      return fail('NOT_THIS_PROVIDER', `${key} is not in ${t.project}, the Jira project this clone works on.`, `Give a work item in ${t.project}, or set up the clone for that project.`);
+    }
+    const got = getIssue(ctx, t, key);
+    if (!got.ok) return got;
+    return done([toMatch(got.issue)], true);
+  }
+  const open = query(ctx, t, `project = ${t.project} AND statusCategory != Done ORDER BY created ASC`, 'listing open work items');
+  if (!open.ok) return open;
+  const { matches, exact } = matchItems(text, open.issues.map(toMatch));
+  return done(matches, exact);
+}
+
 // Work item commands come with later changes. Until then they say so,
 // after the setup checks, so a broken setup is still reported first.
 function notYet(name) {
@@ -199,9 +414,18 @@ const commands = {
   },
   check: (args) => (args.length ? null : check()),
   comment: notYet('comment'),
-  'find-item': notYet('find-item'),
-  'get-item': notYet('get-item'),
-  'list-items': notYet('list-items'),
+  'find-item': (args) => {
+    const f = flags(args, ['query']);
+    return f && f.query && f.query.trim() ? findItem({ query: f.query }) : null;
+  },
+  'get-item': (args) => {
+    const f = flags(args, ['id']);
+    return f && KEY.test(f.id || '') ? getItem({ id: f.id }) : null;
+  },
+  'list-items': (args) => {
+    const f = flags(args, ['kind']);
+    return f && KINDS.includes(f.kind) ? listItems({ kind: f.kind }) : null;
+  },
   'order-children': notYet('order-children'),
   'save-item': notYet('save-item'),
 };
@@ -210,4 +434,4 @@ if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem };

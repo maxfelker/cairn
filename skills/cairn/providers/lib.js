@@ -202,7 +202,8 @@ function matchItems(query, items, limit = 5) {
   if (kinds.length && scored.some((s) => kinds.includes(s.item.kind))) {
     scored = scored.filter((s) => kinds.includes(s.item.kind));
   }
-  scored.sort((a, b) => b.score - a.score || Number(a.item.id) - Number(b.item.id));
+  const num = (id) => Number(String(id).replace(/^.*-/, ''));
+  scored.sort((a, b) => b.score - a.score || num(a.item.id) - num(b.item.id));
 
   const exact = scored.length > 0 && (scored.length === 1 || scored[0].score > scored[1].score);
   return { matches: scored.slice(0, exact ? 1 : limit).map((s) => s.item), exact };

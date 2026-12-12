@@ -158,3 +158,10 @@ test('CLI: status and check, with exit codes 0, 1, and 2', () => {
 test('architecture.js stays provider-neutral', () => {
   assert.doesNotMatch(fs.readFileSync(SCRIPT, 'utf8'), /github|gitlab|jira|azure|\bgh\b|pull request/i);
 });
+
+test('status names a Jira key as it is, without #', () => {
+  const r = status({ comments: [], children: [{ id: 'KAN-2', title: 'A shopper can pay by card', state: 'open' }] });
+  assert.match(r.covers, /covers=KAN-2:/);
+  const stale = status({ comments: [archComment(coversLine([]))], children: [{ id: 'KAN-2', title: 'A shopper can pay by card', state: 'open' }] });
+  assert.match(stale.reason, /does not cover KAN-2 "A shopper can pay by card"/);
+});
