@@ -107,3 +107,47 @@ test('a shared command fails when either adapter fails, and keeps both results',
   assert.equal(r.code, 'NOT_LOGGED_IN');
   assert.equal(r.codeHost.ok, true);
 });
+
+test('setup writes .cairn after both checks pass, and reports whether git ignores it', () => {
+  const cwd = repo();
+  const mods = { github: fake('github', ['tracker', 'code']), jira: fake('jira', ['tracker']) };
+  const { setup } = require(ROUTER);
+  const r = setup({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN', cwd, load: (n) => mods[n] });
+  assert.equal(r.ok, true);
+  assert.equal(r.changed, true);
+  assert.equal(r.ignored, false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cwd, '.cairn'), 'utf8')), { code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN' });
+
+  fs.writeFileSync(path.join(cwd, '.gitignore'), '.cairn\n');
+  const again = setup({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN', cwd, load: (n) => mods[n] });
+  assert.equal(again.changed, false);
+  assert.equal(again.ignored, true);
+  assert.equal(fs.readFileSync(path.join(cwd, '.gitignore'), 'utf8'), '.cairn\n', 'setup never edits .gitignore');
+});
+
+test('setup writes nothing when a check fails, and keeps the earlier .cairn', () => {
+  const { setup } = require(ROUTER);
+  const jira = fake('jira', ['tracker']);
+  jira.commands = { target: () => ({ ok: true }), check: () => ({ ok: false, code: 'NOT_LOGGED_IN', message: 'm', fix: 'f' }) };
+  const load = (n) => (n === 'jira' ? jira : fake('github', ['tracker', 'code']));
+
+  const fresh = repo();
+  const r = setup({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN', cwd: fresh, load });
+  assert.equal(r.code, 'NOT_LOGGED_IN');
+  assert.equal(r.written, false);
+  assert.equal(fs.existsSync(path.join(fresh, '.cairn')), false);
+
+  const earlier = { code: 'github:octo/repo', tracker: 'github:octo/repo' };
+  const kept = repo(earlier);
+  setup({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN', cwd: kept, load });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(kept, '.cairn'), 'utf8')), earlier);
+});
+
+test('setup refuses a code source that does not match the clone', () => {
+  const cwd = repo();
+  const r = runIn(cwd, ROUTER, ['setup', '--code', 'github:someone/else', '--tracker', 'github:someone/else']);
+  assert.equal(r.status, 1);
+  assert.equal(r.out.code, 'BAD_SETUP');
+  assert.match(r.out.fix, /github:octo\/repo/);
+  assert.equal(fs.existsSync(path.join(cwd, '.cairn')), false);
+});

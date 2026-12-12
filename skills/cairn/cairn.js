@@ -8,7 +8,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { ROLES, COMMANDS, run, fail, cli, readSetup } = require('./providers/lib.js');
+const { ROLES, COMMANDS, SETUP_FILE, run, fail, flags, cli, readSetup } = require('./providers/lib.js');
 
 const PROVIDERS = path.join(__dirname, 'providers');
 
@@ -79,10 +79,57 @@ function dispatch(name, args, opts = {}) {
   return failed ? { ...failed, tracker, codeHost } : { ok: true, tracker, codeHost };
 }
 
-const commands = Object.fromEntries(COMMANDS.map((name) => [name, (args) => dispatch(name, args)]));
+// Write .cairn with the code source and the tracker source, after checking
+// both. A failed check puts back what was there before, so a clone is never
+// left with a setup that does not work. Cairn never edits .gitignore: the
+// result says whether git ignores .cairn, so the developer can add it.
+function setup({ code, tracker, exec = run, cwd, load: loadAdapter } = {}) {
+  const top = exec('git', ['rev-parse', '--show-toplevel'], { cwd });
+  if (top.missing) return fail('GIT_MISSING', 'git is not installed.', 'Install Git from https://git-scm.com/downloads.');
+  if (!top.ok) return fail('NOT_A_REPO', 'This directory is not inside a git clone.', 'cd into a clone of the repository, or clone it first.');
+  const root = top.stdout.trim();
+  const file = path.join(root, SETUP_FILE);
+  const text = `${JSON.stringify({ code, tracker }, null, 2)}\n`;
+  let before = null;
+  try { before = fs.readFileSync(file, 'utf8'); } catch { /* no file yet */ }
+
+  fs.writeFileSync(file, text);
+  const opts = { exec, cwd, load: loadAdapter };
+  const a = adapters(opts);
+  // The targets come first, because they need no network: a source that
+  // does not match the clone is named before any login is checked.
+  let result = a.ok ? dispatch('target', [], opts) : a;
+  if (result.ok) {
+    const split = a.tracker === a.code ? { tracker: result, codeHost: result } : result;
+    const wrong = [['code', code, split.codeHost], ['tracker', tracker, split.tracker]]
+      .find(([, source, r]) => r.target && !source.endsWith(`:${r.target}`));
+    if (wrong) {
+      result = fail('BAD_SETUP', `The ${wrong[0]} source ${wrong[1]} does not match this clone, whose ${wrong[0]} target is ${wrong[2].target}.`, `Run setup again with ${wrong[1].split(':')[0]}:${wrong[2].target}.`);
+    }
+  }
+  if (result.ok) result = dispatch('check', [], opts);
+  if (!result.ok) {
+    if (before === null) fs.rmSync(file, { force: true });
+    else fs.writeFileSync(file, before);
+    return { ...result, written: false };
+  }
+  const ignored = exec('git', ['check-ignore', '-q', SETUP_FILE], { cwd: root }).ok;
+  return { ok: true, path: file, code, tracker, changed: before !== text, ignored, check: result };
+}
+
+function setupArgs(args) {
+  const f = flags(args, ['code', 'tracker']);
+  if (!f || !f.code || !f.tracker) return null;
+  return setup({ code: f.code, tracker: f.tracker });
+}
+
+const commands = {
+  ...Object.fromEntries(COMMANDS.map((name) => [name, (args) => dispatch(name, args)])),
+  setup: setupArgs,
+};
 
 if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { commands, dispatch, roleOf, adapters, KEY };
+module.exports = { commands, dispatch, roleOf, adapters, setup, KEY };
