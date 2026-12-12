@@ -1554,4 +1554,4 @@ if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, commands, marker, comment, actions: ACTIONS, kinds: KIND_LABELS, parseRemote, target, auth, access, check, findItem, getItem, listItems, orderChildren, saveItem, startChange, pushChange, saveChange, getChange, getImage, reply, mergeChange, listChanges, publishRelease, latestTag, imagesOf, isCairn, checksOf, withLinks };
+module.exports = { name: PROVIDER, roles: ['tracker', 'code'], commands, marker, comment, actions: ACTIONS, kinds: KIND_LABELS, parseRemote, target, auth, access, check, findItem, getItem, listItems, orderChildren, saveItem, startChange, pushChange, saveChange, getChange, getImage, reply, mergeChange, listChanges, publishRelease, latestTag, imagesOf, isCairn, checksOf, withLinks };

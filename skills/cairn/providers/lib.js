@@ -39,6 +39,20 @@ const COMMANDS = ['target', 'auth', 'access', 'check', 'comment', 'find-item', '
 
 const KINDS = ['epic', 'feature', 'task', 'bug'];
 
+// The commands and actions of each role an adapter can fill. contract.md's
+// Roles section is the human-readable copy.
+const SETUP = ['target', 'auth', 'access', 'check', 'comment'];
+const ROLES = {
+  tracker: {
+    commands: [...SETUP, 'find-item', 'get-item', 'list-items', 'order-children', 'save-item'],
+    actions: ['comment', 'create-item', 'label', 'link-child'],
+  },
+  code: {
+    commands: [...SETUP, 'start-change', 'push-change', 'save-change', 'get-change', 'get-image', 'reply', 'merge-change', 'list-changes', 'publish-release'],
+    actions: ['comment', 'push', 'propose-change', 'merge', 'release'],
+  },
+};
+
 // Run a command without a shell and never throw. `missing` means the binary
 // is not on PATH.
 function run(cmd, args, { cwd, env, input } = {}) {
@@ -210,4 +224,4 @@ function cli(commands, argv, { stdout = process.stdout, stderr = process.stderr 
   return result.ok ? 0 : 1;
 }
 
-module.exports = { CODES, ACTIONS, COMMANDS, KINDS, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, words, matchItems };
+module.exports = { CODES, ACTIONS, COMMANDS, KINDS, ROLES, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, words, matchItems };

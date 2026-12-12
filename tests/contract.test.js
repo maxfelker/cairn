@@ -11,7 +11,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const DIR = path.join(__dirname, '..', 'skills', 'cairn', 'providers');
-const { CODES, ACTIONS, COMMANDS, KINDS, fail } = require(path.join(DIR, 'lib.js'));
+const { CODES, ACTIONS, COMMANDS, KINDS, ROLES, fail } = require(path.join(DIR, 'lib.js'));
 
 const providers = fs.readdirSync(DIR)
   .filter((f) => f.endsWith('.js') && f !== 'lib.js')
@@ -34,6 +34,33 @@ test('contract.md and lib.js agree on codes, actions, and commands', () => {
   assert.deepEqual(tableNames('Kinds').sort(), [...KINDS].sort());
 });
 
+// Each row of contract.md's Roles table: the role, then the backticked
+// commands and actions.
+function rolesTable() {
+  const md = fs.readFileSync(path.join(DIR, 'contract.md'), 'utf8');
+  const body = md.split(/^## /m).find((s) => s.startsWith('Roles'));
+  assert.ok(body, 'contract.md has a Roles section');
+  const names = (cell) => (cell.match(/`([^`\s]+)`/g) || []).map((m) => m.slice(1, -1));
+  return Object.fromEntries(body.split('\n')
+    .filter((line) => line.startsWith('| `'))
+    .map((line) => {
+      const [, role, commands, actions] = line.split('|');
+      return [names(role)[0], { commands: names(commands), actions: names(actions) }];
+    }));
+}
+
+test('contract.md and lib.js agree on roles, and the roles cover the contract', () => {
+  const table = rolesTable();
+  assert.deepEqual(Object.keys(table).sort(), Object.keys(ROLES).sort());
+  for (const [role, { commands, actions }] of Object.entries(ROLES)) {
+    assert.deepEqual(table[role].commands.sort(), [...commands].sort(), `${role} commands`);
+    assert.deepEqual(table[role].actions.sort(), [...actions].sort(), `${role} actions`);
+  }
+  const all = (key) => [...new Set(Object.values(ROLES).flatMap((r) => r[key]))].sort();
+  assert.deepEqual(all('commands'), [...COMMANDS].sort());
+  assert.deepEqual(all('actions'), [...ACTIONS].sort());
+});
+
 test('fail() only accepts contract codes', () => {
   assert.throws(() => fail('MADE_UP', 'm', 'f'));
   assert.deepEqual(fail('NO_REMOTE', 'm', 'f'), { ok: false, code: 'NO_REMOTE', message: 'm', fix: 'f' });
@@ -46,15 +73,19 @@ test('at least one provider exists', () => {
 for (const { file, mod } of providers) {
   const base = path.basename(file, '.js');
 
-  test(`${base}: exports a name, a guidance file, and every contract command`, () => {
+  const roles = mod.roles || [];
+  const ofRoles = (key) => [...new Set(roles.flatMap((r) => ROLES[r][key]))].sort();
+
+  test(`${base}: exports a name, its roles, a guidance file, and every command of its roles`, () => {
     assert.equal(mod.name, base);
+    assert.ok(roles.length > 0 && roles.every((r) => r in ROLES), `${base} exports known roles`);
     assert.ok(fs.existsSync(path.join(DIR, `${base}.md`)), `${base}.md exists`);
-    assert.deepEqual(Object.keys(mod.commands).sort(), [...COMMANDS].sort(), 'implements exactly the contract commands');
+    assert.deepEqual(Object.keys(mod.commands).sort(), ofRoles('commands'), 'implements exactly the commands of its roles');
   });
 
-  test(`${base}: maps every contract action and kind`, () => {
-    assert.deepEqual(Object.keys(mod.actions || {}).sort(), [...ACTIONS].sort());
-    assert.deepEqual(Object.keys(mod.kinds || {}).sort(), [...KINDS].sort());
+  test(`${base}: maps every action of its roles, and a tracker maps every kind`, () => {
+    assert.deepEqual(Object.keys(mod.actions || {}).sort(), ofRoles('actions'));
+    if (roles.includes('tracker')) assert.deepEqual(Object.keys(mod.kinds || {}).sort(), [...KINDS].sort());
   });
 
   test(`${base}: wrong usage exits 2 with no JSON`, () => {
