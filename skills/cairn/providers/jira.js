@@ -5,7 +5,7 @@
 
 'use strict';
 
-const { KINDS, run, fail, flags, cli, readSetup, matchItems } = require('./lib.js');
+const { KINDS, run, fail, flags, cli, readSetup, readDraft, matchItems } = require('./lib.js');
 
 const PROVIDER = 'jira';
 const ROLES = ['tracker'];
@@ -395,6 +395,102 @@ function findItem({ exec = run, cwd, query: text0 } = {}) {
   return done(matches, exact);
 }
 
+// Find the open item a draft updates: among the parent's children of
+// this kind, then an open item of this kind with the same title and no
+// parent, such as one left by a run that stopped before linking.
+function findExisting(ctx, t, spec, title, parent) {
+  const same = (i) => i.summary.trim() === title.trim() && i.issuetype.name === spec.type
+    && (spec.via === 'type' || (i.labels || []).includes(spec.label));
+  if (parent) {
+    const kids = query(ctx, t, `parent = ${parent} AND statusCategory != Done ORDER BY created ASC`, `reading the children of ${parent}`);
+    if (!kids.ok) return kids;
+    const child = kids.issues.find(same);
+    if (child) return { ok: true, key: child.key, linked: true };
+  }
+  const open = query(ctx, t, kindJql(t, spec), 'listing open work items');
+  if (!open.ok) return open;
+  const orphan = open.issues.find((i) => same(i) && (!parent || !i.parent));
+  return { ok: true, key: orphan ? orphan.key : null, linked: false };
+}
+
+// Create a work item, or update the open one of the same kind and title.
+// With `parent`, the item is a child of that item. With `id`, update that
+// open item, title included, which is how an item is renamed. A draft that
+// matches the item already changes nothing.
+function saveItem({ exec = run, cwd, kind, file, parent, id } = {}) {
+  const draft = readDraft(file);
+  if (!draft.ok) return draft;
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  for (const action of parent ? ['create-item', 'label', 'link-child'] : ['create-item', 'label']) {
+    const a = access({ exec, cwd, action });
+    if (!a.ok) return a;
+  }
+  const kinds = projectKinds(ctx, t);
+  if (!kinds.ok) return kinds;
+  const spec = kinds.specs[kind];
+  if (!spec) return noKind(kind, t);
+  if (parent) {
+    const p = getIssue(ctx, t, parent);
+    if (!p.ok) return p;
+  }
+
+  let found;
+  if (id) {
+    const got = getIssue(ctx, t, id);
+    if (!got.ok) return got;
+    if (isDone(got.issue) || kindOf(got.issue, kinds.specs) !== kind) {
+      return fail('TARGET_UNAVAILABLE', `${id} is not an open ${kind} in ${t.target}.`, `Check the key, or save without --id to create the ${kind}.`);
+    }
+    found = { ok: true, key: id, linked: Boolean(parent && got.issue.parent && got.issue.parent.key === parent) };
+  } else {
+    found = findExisting(ctx, t, spec, draft.title, parent);
+    if (!found.ok) return found;
+  }
+
+  const body = draft.body.trim();
+  let key = found.key;
+  let changed = true;
+  if (key) {
+    const now = getIssue(ctx, t, key);
+    if (!now.ok) return now;
+    const args = [];
+    if (id && now.issue.summary !== draft.title) args.push('--summary', draft.title);
+    if (!sameText(adfToMarkdown(now.issue.description), body)) args.push('--description', body, '--description-format', 'markdown');
+    if (parent && !found.linked) args.push('--parent', parent);
+    changed = args.length > 0;
+    if (changed) {
+      const r = twg(ctx, t.site, ['jira', 'workitem', 'update', '--id', key, ...args]);
+      if (!r.ok) return twgFailed(r, t, `updating ${key}`);
+    }
+  } else {
+    const args = ['jira', 'workitem', 'create', '--space', t.project, '--type', spec.type, '--summary', draft.title, '--description', body, '--description-format', 'markdown'];
+    if (spec.via === 'label') args.push('--labels', spec.label);
+    if (parent) args.push('--parent', parent);
+    const r = twg(ctx, t.site, args);
+    if (!r.ok) return twgFailed(r, t, `creating the ${kind}`);
+    key = (((parse(r).data || {}).issue) || {}).key;
+    if (!key) return fail('PROVIDER_ERROR', `Jira created the ${kind} but did not return its key.`, `Look for "${draft.title}" in ${t.project}, then save again.`);
+  }
+
+  const result = { ok: true, provider: PROVIDER, kind, via: spec.via, created: !found.key, changed, item: { id: key, url: browse(t, key), title: draft.title } };
+  if (parent) {
+    result.parent = parent;
+    result.linked = !found.linked;
+  }
+  return result;
+}
+
+// Jira has no order among the children of a work item that Cairn can set,
+// so the parent's numbered list is the order of record, and get-item reads
+// children in that order. This changes nothing in Jira.
+function orderChildren({ exec = run, cwd, parent, ids } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  return { ok: true, provider: PROVIDER, parent, order: ids, moved: 0, via: 'list' };
+}
+
 // Work item commands come with later changes. Until then they say so,
 // after the setup checks, so a broken setup is still reported first.
 function notYet(name) {
@@ -426,12 +522,23 @@ const commands = {
     const f = flags(args, ['kind']);
     return f && KINDS.includes(f.kind) ? listItems({ kind: f.kind }) : null;
   },
-  'order-children': notYet('order-children'),
-  'save-item': notYet('save-item'),
+  'order-children': (args) => {
+    const f = flags(args, ['parent', 'ids']);
+    if (!f || !KEY.test(f.parent || '') || !f.ids) return null;
+    const ids = f.ids.split(',');
+    if (!ids.every((i) => KEY.test(i)) || new Set(ids).size !== ids.length) return null;
+    return orderChildren({ parent: f.parent, ids });
+  },
+  'save-item': (args) => {
+    const f = flags(args, ['kind', 'file', 'parent', 'id']);
+    if (!f || !KINDS.includes(f.kind) || !f.file) return null;
+    if ((f.parent && !KEY.test(f.parent)) || (f.id && !KEY.test(f.id))) return null;
+    return saveItem({ kind: f.kind, file: f.file, parent: f.parent, id: f.id });
+  },
 };
 
 if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren };

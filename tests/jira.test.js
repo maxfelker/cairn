@@ -122,9 +122,9 @@ test('check reports target, auth, and access, and stops at the first failure', (
 });
 
 test('commands not built yet say that Jira does not support them yet', () => {
-  const { out } = jiraClone().run('save-item', '--kind', 'epic', '--file', '-');
+  const { out } = jiraClone().run('comment', '--on', 'KAN-1', '--file', '-');
   assert.equal(out.code, 'PROVIDER_ERROR');
-  assert.match(out.message, /cannot run save-item on Jira yet/);
+  assert.match(out.message, /cannot run comment on Jira yet/);
 });
 
 test('the router runs the setup checks on Jira as the tracker', () => {
@@ -236,4 +236,68 @@ test('find-item refuses a link to another site, and a key in another project', (
   const c = jiraClone({ state: PLAN });
   assert.equal(c.run('find-item', '--query', 'https://other.atlassian.net/browse/KAN-2').out.code, 'NOT_THIS_PROVIDER');
   assert.equal(c.run('find-item', '--query', 'ABC-2').out.code, 'NOT_THIS_PROVIDER');
+});
+
+// Write a draft into the clone's temp folder and return its path.
+function draftFile(text) {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-draft-')), 'draft.md');
+  fs.writeFileSync(f, text);
+  return f;
+}
+const writes = (c) => c.calls().filter((a) => a[1] === 'workitem' && ['create', 'update'].includes(a[2]));
+
+test('save-item creates a feature under its epic, and saving it again changes nothing', () => {
+  const c = jiraClone({ state: PLAN });
+  const draft = draftFile('# A shopper can get a receipt\n\n## What success looks like\n\nA **receipt** prints with `total`.\n\n1. KAN-9\n');
+  const first = c.run('save-item', '--kind', 'feature', '--parent', 'KAN-1', '--file', draft).out;
+  assert.deepEqual(first, { ok: true, provider: 'jira', kind: 'feature', via: 'type', created: true, changed: true, item: { id: 'KAN-6', url: `https://${SITE}/browse/KAN-6`, title: 'A shopper can get a receipt' }, parent: 'KAN-1', linked: true });
+  const create = writes(c)[0];
+  assert.deepEqual(create.slice(0, 13), ['jira', 'workitem', 'create', '--space', 'KAN', '--type', 'Feature', '--summary', 'A shopper can get a receipt', '--description', '## What success looks like\n\nA **receipt** prints with `total`.\n\n1. KAN-9', '--description-format', 'markdown']);
+  const again = c.run('save-item', '--kind', 'feature', '--parent', 'KAN-1', '--file', draft).out;
+  assert.deepEqual([again.created, again.changed, again.item.id, again.linked], [false, false, 'KAN-6', false]);
+  assert.equal(writes(c).length, 1);
+});
+
+test('save-item updates the body of the item with the same title, and renames with --id', () => {
+  const c = jiraClone({ state: PLAN });
+  const updated = c.run('save-item', '--kind', 'feature', '--parent', 'KAN-1', '--file', draftFile('# A shopper can pay by card\n\nNew body.\n')).out;
+  assert.deepEqual([updated.created, updated.changed, updated.item.id], [false, true, 'KAN-2']);
+  assert.deepEqual(writes(c)[0], ['jira', 'workitem', 'update', '--id', 'KAN-2', '--description', 'New body.', '--description-format', 'markdown', '-o', 'json', '--output-summary', 'none', '--site', SITE]);
+  const renamed = c.run('save-item', '--kind', 'feature', '--id', 'KAN-2', '--file', draftFile('# A shopper can pay by card or phone\n\nNew body.\n')).out;
+  assert.equal(renamed.item.title, 'A shopper can pay by card or phone');
+  assert.deepEqual(writes(c)[1].slice(3, 7), ['--id', 'KAN-2', '--summary', 'A shopper can pay by card or phone']);
+});
+
+test('save-item makes a task a subtask, and a bug a labeled Task when the project has no Bug type', () => {
+  const c = jiraClone({ state: PLAN });
+  const task = c.run('save-item', '--kind', 'task', '--parent', 'KAN-2', '--file', draftFile('# Add the refund button\n\nStep.\n')).out;
+  assert.equal(task.created, true);
+  assert.ok(writes(c)[0].includes('Subtask'));
+  const bug = c.run('save-item', '--kind', 'bug', '--file', draftFile('# Receipt prints twice\n\nIt prints twice.\n')).out;
+  assert.equal(bug.via, 'label');
+  assert.deepEqual(writes(c)[1].slice(5, 7), ['--type', 'Task']);
+  assert.ok(writes(c)[1].includes('--labels'));
+});
+
+test('save-item links an orphan with the same title under the parent', () => {
+  const state = { ...PLAN, items: [...PLAN.items, { key: 'KAN-6', type: 'Feature', summary: 'A shopper can get a receipt', description: 'Body.' }] };
+  const c = jiraClone({ state });
+  const r = c.run('save-item', '--kind', 'feature', '--parent', 'KAN-1', '--file', draftFile('# A shopper can get a receipt\n\nBody.\n')).out;
+  assert.deepEqual([r.created, r.linked, r.item.id], [false, true, 'KAN-6']);
+  assert.deepEqual(writes(c)[0].slice(3, 7), ['--id', 'KAN-6', '--parent', 'KAN-1']);
+});
+
+test('save-item refuses a missing parent, and --id on another kind', () => {
+  const c = jiraClone({ state: PLAN });
+  const draft = draftFile('# A title\n\nBody.\n');
+  assert.equal(c.run('save-item', '--kind', 'feature', '--parent', 'KAN-99', '--file', draft).out.code, 'TARGET_UNAVAILABLE');
+  assert.equal(c.run('save-item', '--kind', 'epic', '--id', 'KAN-2', '--file', draft).out.code, 'TARGET_UNAVAILABLE');
+  assert.equal(writes(c).length, 0);
+});
+
+test('order-children keeps the order in the list, and makes no Jira call', () => {
+  const c = jiraClone({ state: PLAN });
+  const { out } = c.run('order-children', '--parent', 'KAN-2', '--ids', 'KAN-4,KAN-3');
+  assert.deepEqual(out, { ok: true, provider: 'jira', parent: 'KAN-2', order: ['KAN-4', 'KAN-3'], moved: 0, via: 'list' });
+  assert.deepEqual(c.calls(), []);
 });
