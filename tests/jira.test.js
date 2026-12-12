@@ -16,6 +16,23 @@ const ROUTER = path.join(SKILL, 'cairn.js');
 const FAKE_TWG_DIR = path.join(__dirname, 'fake-twg');
 const REAL_GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
 const SITE = 'octo.atlassian.net';
+const { kindSpecs } = require(JIRA);
+
+// The work item types of a team-managed project, as KAN has them, and of a
+// company-managed project.
+const TEAM_TYPES = [
+  { name: 'Epic', hierarchyLevel: 1, subtask: false },
+  { name: 'Subtask', hierarchyLevel: -1, subtask: true },
+  { name: 'Feature', hierarchyLevel: 0, subtask: false },
+  { name: 'Task', hierarchyLevel: 0, subtask: false },
+];
+const COMPANY_TYPES = [
+  { name: 'Epic', hierarchyLevel: 1, subtask: false },
+  { name: 'Story', hierarchyLevel: 0, subtask: false },
+  { name: 'Task', hierarchyLevel: 0, subtask: false },
+  { name: 'Sub-task', hierarchyLevel: -1, subtask: true },
+  { name: 'Bug', hierarchyLevel: 0, subtask: false },
+];
 
 // A clone whose .cairn names `tracker`, a PATH with git and (unless `twg` is
 // false) the mock twg, and a state file for the mock.
@@ -116,4 +133,26 @@ test('the router runs the setup checks on Jira as the tracker', () => {
   assert.equal(out.tracker.ok, true);
   assert.equal(out.codeHost.target.target, 'octo/repo');
   assert.equal(jiraClone().router('access', '--for', 'create-item').out.provider, 'jira');
+});
+
+test('kindSpecs maps the kinds of a team-managed project, with a bug as a labeled Task', () => {
+  assert.deepEqual(kindSpecs(TEAM_TYPES), {
+    epic: { via: 'type', type: 'Epic' },
+    feature: { via: 'type', type: 'Feature' },
+    task: { via: 'type', type: 'Subtask' },
+    bug: { via: 'label', type: 'Task', label: 'bug' },
+  });
+});
+
+test('kindSpecs maps the kinds of a company-managed project, with Story as the feature', () => {
+  assert.deepEqual(kindSpecs(COMPANY_TYPES), {
+    epic: { via: 'type', type: 'Epic' },
+    feature: { via: 'type', type: 'Story' },
+    task: { via: 'type', type: 'Sub-task' },
+    bug: { via: 'type', type: 'Bug' },
+  });
+});
+
+test('kindSpecs leaves out a kind the project has no type for', () => {
+  assert.deepEqual(kindSpecs([{ name: 'Task', hierarchyLevel: 0, subtask: false }]), { bug: { via: 'label', type: 'Task', label: 'bug' } });
 });

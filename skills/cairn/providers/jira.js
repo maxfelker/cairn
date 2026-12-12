@@ -22,9 +22,44 @@ const ACTIONS = {
   'link-child': { doing: 'linking child work items' },
 };
 
-// The work item type for each kind in a team-managed project. A later
-// change reads the project's own types.
+// The usual work item type for each kind. The adapter reads the project's
+// own types, with kindSpecs, before it writes.
 const KIND_TYPES = { epic: 'Epic', feature: 'Feature', task: 'Subtask', bug: 'Bug' };
+
+// How each kind is recorded in a project, from its work item types
+// ({name, hierarchyLevel, subtask}). The epic is the level 1 type, and the
+// feature is the level 0 Feature, or Story. A task is a subtask of its
+// feature. A bug is the Bug type, or a Task with the `bug` label when the
+// project has no Bug type. A kind with no type is left out.
+function kindSpecs(types) {
+  const named = (level, ...names) => names
+    .map((n) => types.find((t) => t.hierarchyLevel === level && t.name.toLowerCase() === n))
+    .find(Boolean);
+  const specs = {};
+  const epic = types.find((t) => t.hierarchyLevel === 1);
+  const feature = named(0, 'feature', 'story');
+  const task = types.find((t) => t.hierarchyLevel === -1 || t.subtask);
+  const bug = named(0, 'bug');
+  const plain = named(0, 'task');
+  if (epic) specs.epic = { via: 'type', type: epic.name };
+  if (feature) specs.feature = { via: 'type', type: feature.name };
+  if (task) specs.task = { via: 'type', type: task.name };
+  if (bug) specs.bug = { via: 'type', type: bug.name };
+  else if (plain) specs.bug = { via: 'label', type: plain.name, label: 'bug' };
+  return specs;
+}
+
+// The project's work item types, mapped to kinds.
+function projectKinds(ctx, t) {
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'types', 'query', '--project', t.project]);
+  if (!r.ok) return twgFailed(r, t, `reading the work item types of ${t.project}`);
+  return { ok: true, specs: kindSpecs(parse(r).data || []) };
+}
+
+// A kind the project has no type for.
+function noKind(kind, t) {
+  return fail('TARGET_UNAVAILABLE', `The Jira project ${t.project} has no work item type for a ${kind}.`, `Ask a Jira admin of ${t.site} to add one to ${t.project}, or use another project.`);
+}
 
 // A tracker source: the Atlassian site, then the project key.
 const SOURCE = /^([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\/([A-Z][A-Z0-9_]+)$/i;
@@ -45,6 +80,23 @@ function twgMessage(r) {
   } catch { /* not JSON */ }
   const m = /message:\s*"?([^"\n]+)"?/.exec(text);
   return m ? m[1].trim() : (text.trim().split('\n')[0] || 'no details');
+}
+
+function parse(r) {
+  try {
+    return JSON.parse(r.stdout) || {};
+  } catch {
+    return {};
+  }
+}
+
+// A failed twg call in the contract's words.
+function twgFailed(r, t, what) {
+  if (r.missing) return fail('CLI_MISSING', 'The TWG CLI (twg) is not installed.', INSTALL_FIX);
+  const why = twgMessage(r);
+  if (/token|login|auth/i.test(why)) return fail('NOT_LOGGED_IN', `twg is not logged in to ${t.site}: ${why}`, loginFix(t.site));
+  if (/does not exist|not found|no project/i.test(why)) return fail('TARGET_UNAVAILABLE', `Jira could not find what Cairn asked for while ${what}: ${why}`, `Check the key, and that your login can see it in ${t.project}.`);
+  return fail('PROVIDER_ERROR', `Jira rejected ${what}: ${why}`, 'Check the message above, then try again.');
 }
 
 function loginFix(site) {
@@ -158,4 +210,4 @@ if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs };
