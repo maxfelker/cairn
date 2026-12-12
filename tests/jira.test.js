@@ -57,6 +57,7 @@ function jiraClone({ tracker = `jira:${SITE}/KAN`, state = {}, twg = true } = {}
     run: (...args) => runFile(JIRA, ...args),
     router: (...args) => runFile(ROUTER, ...args),
     calls: () => JSON.parse(fs.readFileSync(stateFile, 'utf8')).calls,
+    stateFile,
   };
 }
 
@@ -121,11 +122,6 @@ test('check reports target, auth, and access, and stops at the first failure', (
   assert.equal(out.access.code, 'NOT_LOGGED_IN');
 });
 
-test('commands not built yet say that Jira does not support them yet', () => {
-  const { out } = jiraClone().run('comment', '--on', 'KAN-1', '--file', '-');
-  assert.equal(out.code, 'PROVIDER_ERROR');
-  assert.match(out.message, /cannot run comment on Jira yet/);
-});
 
 test('the router runs the setup checks on Jira as the tracker', () => {
   const { out } = jiraClone().router('check');
@@ -300,4 +296,48 @@ test('order-children keeps the order in the list, and makes no Jira call', () =>
   const { out } = c.run('order-children', '--parent', 'KAN-2', '--ids', 'KAN-4,KAN-3');
   assert.deepEqual(out, { ok: true, provider: 'jira', parent: 'KAN-2', order: ['KAN-4', 'KAN-3'], moved: 0, via: 'list' });
   assert.deepEqual(c.calls(), []);
+});
+
+const commentsOn = (c, key) => JSON.parse(fs.readFileSync(c.stateFile, 'utf8')).items.find((i) => i.key === key);
+
+test('comment posts the visible text, and keeps the marker and hidden lines in the property', () => {
+  const c = jiraClone({ state: PLAN });
+  const text = '**Decision:** Pay by card.\n\n## Build order\n\n1. KAN-2\n\n<!-- cairn covers=KAN-2:abc123 -->';
+  const r = c.run('comment', '--on', 'KAN-1', '--key', 'architecture', '--file', draftFile(text)).out;
+  assert.deepEqual(r, { ok: true, provider: 'jira', comment: { id: '10001', url: `https://${SITE}/browse/KAN-1?focusedCommentId=10001` }, created: true, changed: true, replaces: null });
+  const item = commentsOn(c, 'KAN-1');
+  assert.equal(item.comments[0].body, '**Decision:** Pay by card.\n\n## Build order\n\n1. KAN-2');
+  const mark = item.properties['cairn.comments']['10001'];
+  assert.deepEqual([mark.key, mark.hidden], ['architecture', ['<!-- cairn covers=KAN-2:abc123 -->']]);
+
+  // get-item gives the comment back as Cairn wrote it, so architecture.js reads it.
+  const read = c.run('get-item', '--id', 'KAN-1').out;
+  const st = require(path.join(SKILL, 'architecture.js')).status({ comments: read.comments, children: [] });
+  assert.equal(st.comment.body, '**Decision:** Pay by card.\n\n## Build order\n\n1. KAN-2\n\n<!-- cairn covers=KAN-2:abc123 -->\n\n<!-- cairn key=architecture -->');
+});
+
+test('comment with a key posts nothing for the same text, and links the last version for new text', () => {
+  const c = jiraClone({ state: PLAN });
+  const first = c.run('comment', '--on', 'KAN-1', '--key', 'readiness', '--file', draftFile('**Ready to merge.**')).out;
+  const same = c.run('comment', '--on', 'KAN-1', '--key', 'readiness', '--file', draftFile('**Ready to merge.**\n')).out;
+  assert.deepEqual([same.created, same.changed, same.comment.id], [false, false, first.comment.id]);
+  const next = c.run('comment', '--on', 'KAN-1', '--key', 'readiness', '--file', draftFile('**Not ready to merge:** 1 thing remains.')).out;
+  assert.deepEqual([next.created, next.replaces.id], [true, first.comment.id]);
+  const bodies = commentsOn(c, 'KAN-1').comments.map((x) => x.body);
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[1], `**Not ready to merge:** 1 thing remains.\n\nReplaces an [earlier version](https://${SITE}/browse/KAN-1?focusedCommentId=${first.comment.id}).`);
+});
+
+test('comment without a key always posts, and refuses a missing item', () => {
+  const c = jiraClone({ state: PLAN });
+  c.run('comment', '--on', 'KAN-2', '--file', draftFile('**Question:** Cards only?'));
+  c.run('comment', '--on', 'KAN-2', '--file', draftFile('**Question:** Cards only?'));
+  assert.equal(commentsOn(c, 'KAN-2').comments.length, 4);
+  assert.equal(c.run('comment', '--on', 'KAN-99', '--file', draftFile('Hi.')).out.code, 'TARGET_UNAVAILABLE');
+});
+
+test('the router sends a comment on a Jira key to Jira', () => {
+  const c = jiraClone({ state: PLAN });
+  const { out } = c.router('comment', '--on', 'KAN-2', '--file', draftFile('**Decision:** Cards only.'));
+  assert.equal(out.provider, 'jira');
 });

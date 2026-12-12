@@ -5,7 +5,8 @@
 
 'use strict';
 
-const { KINDS, run, fail, flags, cli, readSetup, readDraft, matchItems } = require('./lib.js');
+const crypto = require('node:crypto');
+const { KINDS, run, fail, flags, cli, readSetup, readDraft, readBody, matchItems } = require('./lib.js');
 
 const PROVIDER = 'jira';
 const ROLES = ['tracker'];
@@ -491,14 +492,61 @@ function orderChildren({ exec = run, cwd, parent, ids } = {}) {
   return { ok: true, provider: PROVIDER, parent, order: ids, moved: 0, via: 'list' };
 }
 
-// Work item commands come with later changes. Until then they say so,
-// after the setup checks, so a broken setup is still reported first.
-function notYet(name) {
-  return () => {
-    const t = target();
-    if (!t.ok) return t;
-    return fail('PROVIDER_ERROR', `Cairn cannot run ${name} on Jira yet.`, 'Keep GitHub issues as the tracker until a Cairn release adds Jira work items.');
-  };
+// Lines Jira cannot hide: Cairn's marker, and others such as an
+// architecture's covers line. They go in the property, not the comment.
+const HIDDEN = /^<!--\s*cairn\b.*-->$/;
+
+// The line a new version of a keyed comment adds, linking the one before.
+// Plain, not italic as on GitHub: Jira splits italic text around a link,
+// so it would not read back as the same Markdown.
+const replacesLine = (url) => `Replaces an [earlier version](${url}).`;
+
+function writeMarks(ctx, t, key, marks) {
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'property', 'set', '--issue-id', key, '--property-key', PROPERTY, '--value-json', JSON.stringify(marks)]);
+  return r.ok ? { ok: true } : twgFailed(r, t, `saving Cairn's comment list on ${key}`);
+}
+
+// Comment on a work item. Cairn never edits a posted comment. With a key,
+// a re-run with new text posts a new version that links to the latest
+// one, and identical text posts nothing. The issue property records which
+// comments are Cairn's, their keys, and their hidden lines.
+function comment({ exec = run, cwd, id, file, key } = {}) {
+  const body = readBody(file);
+  if (!body.ok) return body;
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const a = access({ exec, cwd, action: 'comment' });
+  if (!a.ok) return a;
+  const got = getIssue(ctx, t, id, ['--comments']);
+  if (!got.ok) return got;
+  const marks = readMarks(ctx, t, id);
+  if (!marks.ok) return marks;
+
+  const posted = new Set((got.issue.comments || (got.issue.comment && got.issue.comment.comments) || []).map((c) => String(c.id)));
+  const toComment = (cid) => ({ id: cid, url: `${browse(t, id)}?focusedCommentId=${cid}` });
+  const lines = body.text.split('\n');
+  const hidden = lines.filter((l) => HIDDEN.test(l.trim())).map((l) => l.trim());
+  const visible = lines.filter((l) => !HIDDEN.test(l.trim())).join('\n').trim();
+  const hash = crypto.createHash('sha256').update(body.text.trim()).digest('hex');
+
+  const latest = key
+    ? Object.keys(marks.marks).filter((cid) => marks.marks[cid].key === key && posted.has(cid)).sort((x, y) => Number(x) - Number(y)).pop()
+    : null;
+  if (latest && marks.marks[latest].hash === hash) {
+    return { ok: true, provider: PROVIDER, comment: toComment(latest), created: false, changed: false, replaces: null };
+  }
+  const text = latest ? `${visible}\n\n${replacesLine(toComment(latest).url)}` : visible;
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'comment', 'create', '--issue-id', id, '--body', text, '--body-format', 'markdown']);
+  if (!r.ok) return twgFailed(r, t, `commenting on ${id}`);
+  const cid = String((parse(r).data || {}).id || '');
+  if (!cid) return fail('PROVIDER_ERROR', `Jira posted the comment on ${id} but did not return its id.`, `Check the comments on ${browse(t, id)}.`);
+
+  const saved = writeMarks(ctx, t, id, { ...marks.marks, [cid]: { key: key || null, hash, hidden } });
+  if (!saved.ok) {
+    return fail(saved.code, `The comment is posted on ${id}, but Cairn could not record it as its own: ${saved.message}`, saved.fix);
+  }
+  return { ok: true, provider: PROVIDER, comment: toComment(cid), created: true, changed: true, replaces: latest ? toComment(latest) : null };
 }
 
 const commands = {
@@ -509,7 +557,12 @@ const commands = {
     return f && access({ action: f.for });
   },
   check: (args) => (args.length ? null : check()),
-  comment: notYet('comment'),
+  comment: (args) => {
+    const f = flags(args, ['on', 'file', 'key']);
+    if (!f || !KEY.test(f.on || '') || !f.file) return null;
+    if (f.key !== undefined && !/^[a-z0-9][a-z0-9._-]*$/i.test(f.key)) return null;
+    return comment({ id: f.on, file: f.file, key: f.key });
+  },
   'find-item': (args) => {
     const f = flags(args, ['query']);
     return f && f.query && f.query.trim() ? findItem({ query: f.query }) : null;
@@ -541,4 +594,4 @@ if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment };

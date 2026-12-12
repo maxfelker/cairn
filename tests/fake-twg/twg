@@ -155,6 +155,22 @@ if (argv[0] === 'jira' && argv[1] === 'workitem') {
     save();
     out({ apiVersion: 'v2', command: 'jira.workitem.update', data: { success: true } });
   }
+  if (verb === 'comment create') {
+    const i = find(opt('--issue-id'));
+    if (!i) notFound('Issue does not exist or you do not have permission to see it.');
+    i.comments = i.comments || [];
+    const id = String(10000 + (state.nextComment = (state.nextComment || 0) + 1));
+    i.comments.push({ id, body: opt('--body') });
+    save();
+    out({ apiVersion: 'v2', command: 'jira.workitem.comment.create', data: { id, body: adf(opt('--body')) } });
+  }
+  if (verb === 'property set') {
+    const i = find(opt('--issue-id'));
+    if (!i) notFound('Issue does not exist or you do not have permission to see it.');
+    i.properties = { ...(i.properties || {}), [opt('--property-key')]: JSON.parse(opt('--value-json')) };
+    save();
+    out({ apiVersion: 'v2', command: 'jira.workitem.property.set', data: { success: true } });
+  }
   if (verb === 'property get') {
     const i = find(opt('--issue-id'));
     if (!i) notFound('Issue does not exist or you do not have permission to see it.');
