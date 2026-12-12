@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+// A mock TWG CLI for tests. Put this folder first on PATH and set
+// FAKE_TWG_STATE to a JSON file. The Jira adapter then runs against this
+// file instead of Atlassian.
+//
+// State file:
+//   { site, user, loggedIn: true|false, projects: [key], calls: [[...argv]] }
+//
+// It models only what the adapter uses, with TWG's real output shapes and
+// error text. Anything else exits 64.
+
+'use strict';
+
+const fs = require('node:fs');
+
+const file = process.env.FAKE_TWG_STATE;
+const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+const argv = process.argv.slice(2);
+state.calls = [...(state.calls || []), argv];
+fs.writeFileSync(file, JSON.stringify(state, null, 2));
+
+const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+const site = opt('--site');
+const loggedIn = state.loggedIn !== false && site === state.site;
+const out = (obj, code = 0) => { process.stdout.write(`${JSON.stringify(obj, null, 2)}\n`); process.exit(code); };
+
+if (process.env.TWG_AGENT_DEFAULTS !== '1' || opt('-o') !== 'json' || opt('--output-summary') !== 'none') {
+  process.stderr.write('fake twg: expected TWG_AGENT_DEFAULTS=1, -o json, and --output-summary none\n');
+  process.exit(64);
+}
+
+if (argv[0] === 'doctor') {
+  out({
+    apiVersion: 'v2',
+    command: 'doctor.get',
+    data: {
+      auth: { resolved: { user: loggedIn ? state.user : null, site, tokenPresent: loggedIn } },
+      connectivity: loggedIn
+        ? { attempted: true, ok: true, message: 'Authenticated successfully. OAuth token is valid for the configured endpoint.' }
+        : { attempted: false, ok: false, message: 'No GraphQL token resolved. Run `twg login`.' },
+    },
+  });
+}
+
+if (argv[0] === 'jira' && argv[1] === 'space' && argv[2] === 'get') {
+  const key = argv[3];
+  if (!loggedIn) {
+    process.stdout.write('ok: false\nerror:\n  code: "TWG_AUTH_REQUIRED"\n  message: "No GraphQL token resolved. Run `twg login`."\n');
+    process.exit(1);
+  }
+  if (!(state.projects || []).includes(key)) {
+    process.stdout.write(`ok: false\nerror:\n  code: "TWG_TOOL_EXECUTION_FAILED"\n  message: "Failed to get project: No project could be found with key '${key}'."\n`);
+    process.exit(1);
+  }
+  out({ apiVersion: 'v2', command: 'jira.space.get', data: [{ id: '10001', key, name: 'Project', projectTypeKey: 'software' }] });
+}
+
+process.stderr.write(`fake twg: unsupported command: ${argv.join(' ')}\n`);
+process.exit(64);
