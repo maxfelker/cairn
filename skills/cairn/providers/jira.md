@@ -32,6 +32,40 @@ the project exists and that the login can see it, and lists every tracker
 action with the permission `unverified`. Jira refuses a change the login may
 not make, and Cairn reports Jira's message.
 
+## Kinds and references
+
+- **Kinds:** the adapter reads the project's work item types. The epic is
+  the level 1 type. The feature is the level 0 `Feature` type, or `Story`.
+  A task is a subtask of its feature. A bug is the `Bug` type, or a `Task`
+  with the `bug` label when the project has no `Bug` type.
+- **References:** refer to an item by its key, such as `KAN-12` (for
+  example `1. KAN-12` in a numbered list). Do not put `#` before it. Jira
+  links a key to its work item.
+- **Children** are the items whose Jira parent is the item.
+- **Order:** Jira has no order among children that Cairn can set. The
+  parent's numbered list is the order of record: `get-item` lists the
+  children in the order the parent's body names them, and
+  `order-children` changes nothing in Jira.
+- **Summary lines:** a feature-completed summary names its items line
+  **Work items:** and its changes line **PRs:**.
+
+## Bodies and comments
+
+Jira stores descriptions and comments in its own document format. Cairn
+writes Markdown, and `get-item` writes Jira's format back as Markdown. So
+`save-item` compares the draft with the item as Markdown, and saving the
+same draft twice makes no Jira call.
+
+Jira shows an HTML comment, such as `<!-- cairn key=architecture -->`, as
+text. So Cairn never posts its marker, or another `<!-- cairn … -->` line
+such as an architecture's covers line. It keeps them in the issue property
+`cairn.comments`, which maps each Cairn comment's id to its key, a hash of
+its text, and its hidden lines. `get-item` adds the hidden lines and the
+marker back to each Cairn comment, so `architecture.js` reads a Jira epic as
+it reads a GitHub issue. A new version of a keyed comment ends with a plain
+"Replaces an earlier version" link, not an italic one, because Jira splits
+italic text around a link.
+
 ## Commands
 
 | Command | What it runs | Notes |
@@ -40,6 +74,12 @@ not make, and Cairn reports Jira's message.
 | `auth` | `twg doctor` | Reports only the login |
 | `access [--for <action>]` | `twg jira space get <project>` | See Access |
 | `check` | all three | For the setup check |
+| `find-item --query <text>` | `twg jira workitem get`, or `query` on open items | A key or a `https://SITE/browse/KEY` link must be in this project |
+| `get-item --id <key>` | `twg jira workitem get --full`, `types query`, `property get`, `query parent = <key>` | `changes` is empty until a later version links pull requests |
+| `list-items --kind <kind>` | `twg jira workitem query` on the kind's type | Open items only |
+| `save-item --kind <kind> --file - [--parent <key> \| --id <key>]` | `twg jira workitem create` or `update`, with `--description-format markdown` | Sets the parent on create |
+| `order-children --parent <key> --ids <key,key>` | nothing | See Order |
+| `comment --on <key> --file - [--key <k>]` | `twg jira workitem comment create`, `property get` and `set` | See Bodies and comments |
 
-The work item commands are not available yet. They report that Cairn
-cannot run them on Jira yet.
+`get-item` and `find-item` read at most 100 work items for one list. Images
+on Jira items are not read yet.

@@ -99,9 +99,10 @@ your clone:
 {"code": "github:OWNER/REPO", "tracker": "jira:example.atlassian.net/KAN"}
 ```
 
-Jira support arrives in steps. This version sets up the clone and checks
-both logins. Planning and work item commands on Jira report that they are
-not supported yet.
+Jira support arrives in steps. This version sets up the clone and plans
+epics, features, and tasks as Jira work items, with Cairn's comments on
+them. Branches and pull requests for Jira work items come in a later
+version.
 
 Add `.cairn` to your `.gitignore`. Cairn does not edit `.gitignore` for you.
 You can commit `.cairn` to share one setup, but we recommend against it.
