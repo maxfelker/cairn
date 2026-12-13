@@ -21,6 +21,7 @@ const ACTIONS = {
   'create-item': { doing: 'creating work items' },
   label: { doing: 'setting work item types and labels' },
   'link-child': { doing: 'linking child work items' },
+  'close-item': { doing: 'moving work items to done' },
 };
 
 // The usual work item type for each kind. The adapter reads the project's
@@ -573,6 +574,31 @@ function linkChange({ exec = run, cwd, id, url, kind, title } = {}) {
   return { ok: true, provider: PROVIDER, linked: true };
 }
 
+// Move each item to done, through the transition whose target status is
+// in Jira's done category. An item already done is left alone, and a
+// failure on one item does not stop the others.
+function closeItems({ exec = run, cwd, ids } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const a = access({ exec, cwd, action: 'close-item' });
+  if (!a.ok) return a;
+  const out = { ok: true, provider: PROVIDER, closed: [], already: [], failed: [] };
+  for (const id of ids) {
+    const got = getIssue(ctx, t, id);
+    if (!got.ok) { out.failed.push({ id, message: got.message }); continue; }
+    if (isDone(got.issue)) { out.already.push(id); continue; }
+    const list = twg(ctx, t.site, ['jira', 'workitem', 'transitions', 'query', '--id', id]);
+    if (!list.ok) { out.failed.push({ id, message: twgMessage(list) }); continue; }
+    const done = (((parse(list).data || {}).transitions) || []).find((tr) => String(tr.category).toLowerCase() === 'done');
+    if (!done) { out.failed.push({ id, message: `${id} has no transition to a done status. Move it by hand in Jira.` }); continue; }
+    const r = twg(ctx, t.site, ['jira', 'workitem', 'transition', '--id', id, '--transition-id', String(done.id)]);
+    if (r.ok) out.closed.push(id);
+    else out.failed.push({ id, message: twgMessage(r) });
+  }
+  return out;
+}
+
 const commands = {
   target: (args) => (args.length ? null : target()),
   auth: (args) => (args.length ? null : auth()),
@@ -611,6 +637,12 @@ const commands = {
     if (!f || !KEY.test(f.id || '') || !/^https:\/\//.test(f.url || '') || !['branch', 'pr'].includes(f.kind) || !f.title) return null;
     return linkChange(f);
   },
+  'close-items': (args) => {
+    const f = flags(args, ['ids']);
+    if (!f || !f.ids) return null;
+    const ids = f.ids.split(',');
+    return ids.every((i) => KEY.test(i)) ? closeItems({ ids }) : null;
+  },
   'save-item': (args) => {
     const f = flags(args, ['kind', 'file', 'parent', 'id']);
     if (!f || !KINDS.includes(f.kind) || !f.file) return null;
@@ -623,4 +655,4 @@ if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment, linkChange };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment, linkChange, closeItems };

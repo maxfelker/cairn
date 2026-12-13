@@ -101,7 +101,7 @@ test('access lists every tracker action as unverified for a project the login ca
   const { out } = jiraClone().run('access');
   assert.equal(out.ok, true);
   assert.equal(out.permission, 'unverified');
-  assert.deepEqual(out.allowed, ['comment', 'create-item', 'label', 'link-child']);
+  assert.deepEqual(out.allowed, ['comment', 'create-item', 'label', 'link-child', 'close-item']);
   assert.equal(jiraClone().run('access', '--for', 'create-item').out.ok, true);
 });
 
@@ -373,4 +373,15 @@ test('get-item writes comment times in UTC, as the contract does', () => {
   const state = { ...PLAN, items: PLAN.items.map((i) => (i.key === 'KAN-2' ? { ...i, comments: [{ id: '100', body: 'Hi.', created: '2026-12-12T13:41:34.261-0800' }] } : i)) };
   const { out } = jiraClone({ state }).run('get-item', '--id', 'KAN-2');
   assert.equal(out.comments[0].at, '2026-12-12T21:41:34.261Z');
+});
+
+test('close-items moves open items to done, skips done ones, and reports the rest', () => {
+  const state = { ...PLAN, items: [...PLAN.items, { key: 'KAN-6', type: 'Subtask', summary: 'Stuck', parent: 'KAN-2', noDone: true }] };
+  const c = jiraClone({ state });
+  const { out } = c.run('close-items', '--ids', 'KAN-2,KAN-3,KAN-4,KAN-6,KAN-99');
+  assert.deepEqual(out.closed, ['KAN-2', 'KAN-4']);
+  assert.deepEqual(out.already, ['KAN-3']);
+  assert.deepEqual(out.failed.map((f) => f.id), ['KAN-6', 'KAN-99']);
+  assert.match(out.failed[0].message, /no transition to a done status/);
+  assert.deepEqual(c.run('close-items', '--ids', 'KAN-2').out.already, ['KAN-2'], 'a second run moves nothing twice');
 });

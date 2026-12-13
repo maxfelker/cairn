@@ -86,8 +86,13 @@ The code stays on the code host, such as GitHub. For a Jira item:
 - **Times:** Jira writes local times with an offset. `get-item` writes them
   in UTC, as the contract says, so `next.js` can compare a Jira comment
   with the pull request.
-- Merging does not move the Jira item to Done yet. A later version adds
-  that.
+- **Closing lines:** the description ends with `Closes KAN-12, KAN-14.`, and
+  with `Part of KAN-10.` for a partial change. GitHub reads no closing words
+  for a key, so Cairn reads these lines back.
+- **Done on merge:** after `merge-change`, the router runs `close-items` on
+  the keys in the closing lines. Each item moves through the transition
+  whose target status is in Jira's done category. An item with no such
+  transition is reported in `notClosed`, and the merge stands.
 
 ## Commands
 
@@ -103,6 +108,7 @@ The code stays on the code host, such as GitHub. For a Jira item:
 | `save-item --kind <kind> --file - [--parent <key> \| --id <key>]` | `twg jira workitem create` or `update`, with `--description-format markdown` | Sets the parent on create |
 | `order-children --parent <key> --ids <key,key>` | nothing | See Order |
 | `link-change --id <key> --url <url> --kind <branch\|pr> --title <title>` | `twg jira workitem link branch` or `link pr` | A remote link, keyed by the URL, so linking again changes nothing |
+| `close-items --ids <key,key>` | `twg jira workitem get`, `transitions query`, `transition` | Skips an item already done |
 | `comment --on <key> --file - [--key <k>]` | `twg jira workitem comment create`, `property get` and `set` | See Bodies and comments |
 
 `get-item` and `find-item` read at most 100 work items for one list. Images

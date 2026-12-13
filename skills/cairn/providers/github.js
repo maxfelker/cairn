@@ -100,6 +100,7 @@ const ACTIONS = {
   'create-item': { level: 'READ', issues: true, doing: 'creating issues' },
   label: { level: 'TRIAGE', issues: true, doing: 'labeling issues' },
   'link-child': { level: 'TRIAGE', issues: true, doing: 'linking sub-issues' },
+  'close-item': { level: 'TRIAGE', issues: true, doing: 'closing issues' },
   push: { level: 'WRITE', doing: 'pushing a branch' },
   'propose-change': { level: 'WRITE', doing: 'opening a pull request' },
   merge: { level: 'WRITE', doing: 'merging a pull request' },
@@ -1675,6 +1676,21 @@ const commands = {
     if (!f || !f.id || !f.url || !['branch', 'pr'].includes(f.kind) || !f.title) return null;
     const t = target();
     return t.ok ? { ok: true, provider: PROVIDER, linked: false } : t;
+  },
+  // GitHub closes its own issues when their pull request merges, so this
+  // only reports what is closed.
+  'close-items': (args) => {
+    const f = flags(args, ['ids']);
+    if (!f || !/^\d+(,\d+)*$/.test(f.ids || '')) return null;
+    const t = target();
+    if (!t.ok) return t;
+    const out = { ok: true, provider: PROVIDER, closed: [], already: [], failed: [] };
+    for (const id of f.ids.split(',')) {
+      const issue = api({ exec: run }, [`repos/${t.target}/issues/${id}`]);
+      if (issue.ok && issue.data.state === 'closed') out.already.push(id);
+      else out.failed.push({ id, message: issue.ok ? `#${id} is still open. GitHub closes it when its pull request merges.` : `#${id} was not found in ${t.target}.` });
+    }
+    return out;
   },
   'find-changes': (args) => {
     const f = flags(args, ['for']);
