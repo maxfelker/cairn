@@ -185,3 +185,25 @@ test('with Jira as the tracker, a push links the branch, and save-change links t
     ['--id', 'KAN-1', '--url', 'https://github.com/octo/repo/pull/31', '--kind', 'pr', '--title', 'Pull request #31'],
   ]);
 });
+
+test('with Jira as the tracker, merge-change moves the closed Jira items to done, and never fails the merge', () => {
+  const cwd = repo({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN' });
+  const asked = [];
+  const jira = { name: 'jira', roles: ['tracker'], commands: {
+    'close-items': (args) => { asked.push(args); return { ok: true, closed: ['KAN-1'], already: ['KAN-2'], failed: [{ id: 'KAN-3', message: 'No done transition.' }] }; },
+  } };
+  const github = { name: 'github', roles: ['tracker', 'code'], commands: {
+    'merge-change': () => ({ ok: true, change: { id: '31' }, merged: true }),
+    'get-change': () => ({ ok: true, change: { id: '31', closes: ['KAN-1', 'KAN-2', 'KAN-3'] } }),
+  } };
+  const r = dispatch('merge-change', ['--id', '31', '--approved'], { cwd, load: (n) => (n === 'jira' ? jira : github) });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.closed, ['KAN-1', 'KAN-2']);
+  assert.deepEqual(r.notClosed, [{ id: 'KAN-3', message: 'No done transition.' }]);
+  assert.deepEqual(asked, [['--ids', 'KAN-1,KAN-2,KAN-3']]);
+
+  jira.commands['close-items'] = () => ({ ok: false, code: 'NOT_LOGGED_IN', message: 'twg is not logged in.' });
+  const down = dispatch('merge-change', ['--id', '31', '--approved'], { cwd, load: (n) => (n === 'jira' ? jira : github) });
+  assert.equal(down.ok, true, 'the merge stands');
+  assert.equal(down.notClosed.length, 3);
+});

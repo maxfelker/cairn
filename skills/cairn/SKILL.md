@@ -727,6 +727,10 @@ answer, and merges only after the developer says yes.
    - `PROTECTED`: report GitHub's rule as it is, and what would satisfy
      it. Never work around it.
    - Any other failure: report it, and leave the change open.
+   - With a Jira tracker, the result also has `closed`, the Jira items now
+     done, and `notClosed`. Report each item in `notClosed` with its
+     `message`, so the developer can move it by hand. The merge stands. To
+     try the move again, run `merge-change` again: it merges nothing twice.
 8. **Finish.** After the merge, run **Finish a feature** for each feature
    the change closed, and reply with the link to the merged change.
 
