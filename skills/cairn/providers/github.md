@@ -53,6 +53,8 @@ Resolve the loaded Cairn skill root from the host as described in
 | `reply --on <thread> --file -` | GraphQL `node` read, then `addPullRequestReviewThreadReply` | The thread id is the `PRRT_…` id from `get-change`, and must be in this repository. Answer a pull request's conversation with `comment --on <n>` |
 | `merge-change --id <n> --approved` | `gh pr view`, `gh repo view` merge settings, `gh pr merge --merge` | A merge commit when allowed, else squash, else rebase. Never `--admin`, `--auto`, or `--delete-branch` |
 | `list-changes [--merged-since <tag>]` | `git tag`, `git ls-remote --tags` and `--heads`, `gh api` commit and check runs, `gh api` release by tag, `gh api` releases (for `drafts`), `gh pr list --state merged --base main --search merged:>TIME`, `gh api` issue and parent | The tag's time is its commit's committer time. Checks are the commit's check runs, not commit statuses. GitHub shows drafts only to people with push access, so for others `drafts` is empty |
+| `link-change --id <key> --url <url> --kind <branch\|pr> --title <title>` | nothing | GitHub links its own issues to their branches and pull requests, so `linked` is false |
+| `find-changes --for <key>` | `gh pr list --state all --limit 200` | For an item in another tracker, such as Jira. Matches a title that starts with `<key>:` or a branch that names `-<key>/` |
 | `publish-release --tag <v> --target <sha> --file - --approved [--draft]` | `gh release view`, `git tag`, `git ls-remote`, `gh api` check runs, `gh release create --target <sha> --notes-file -` | The tag and the release are made together, titled with the tag. A draft makes no tag until it is published on GitHub |
 
 How contract actions map to GitHub repository roles:

@@ -31,7 +31,7 @@ function runIn(dir, file, args) {
 // A stand-in adapter that records the command it ran.
 function fake(name, roles) {
   const commands = new Proxy({}, {
-    get: (_, cmd) => (args) => ({ ok: true, adapter: name, cmd, args }),
+    get: (_, cmd) => (args) => ({ ok: true, adapter: name, cmd, args, ...(cmd === 'get-item' ? { item: { kind: 'feature' }, changes: [] } : {}) }),
     has: () => true,
   });
   return { name, roles, commands };
@@ -87,7 +87,9 @@ test('with two sources, each command goes to the adapter of its role', () => {
   const mods = { github: fake('github', ['tracker', 'code']), jira: fake('jira', ['tracker']) };
   const opts = { cwd, load: (n) => mods[n] };
   assert.equal(dispatch('get-item', ['--id', 'KAN-1'], opts).adapter, 'jira');
-  assert.equal(dispatch('start-change', ['--for', 'KAN-1'], opts).adapter, 'github');
+  const started = dispatch('start-change', ['--for', 'KAN-1'], opts);
+  assert.equal(started.adapter, 'github');
+  assert.deepEqual(started.args, ['--for', 'KAN-1', '--kind', 'feature'], 'the tracker gives the kind for the branch name');
   assert.equal(dispatch('comment', ['--on', 'KAN-1', '--file', '-'], opts).adapter, 'jira');
   assert.equal(dispatch('comment', ['--on', '31', '--file', '-'], opts).adapter, 'github');
   const both = dispatch('check', [], opts);
@@ -150,4 +152,35 @@ test('setup refuses a code source that does not match the clone', () => {
   assert.equal(r.out.code, 'BAD_SETUP');
   assert.match(r.out.fix, /github:octo\/repo/);
   assert.equal(fs.existsSync(path.join(cwd, '.cairn')), false);
+});
+
+test('with Jira as the tracker, get-item on a key adds the changes the code host finds', () => {
+  const cwd = repo({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN' });
+  const github = fake('github', ['tracker', 'code']);
+  const jira = { name: 'jira', roles: ['tracker'], commands: { 'get-item': () => ({ ok: true, item: { id: 'KAN-1', kind: 'feature' }, changes: [] }) } };
+  github.commands = { 'find-changes': (args) => ({ ok: true, changes: [{ id: '31', url: 'u', state: 'open', args }] }) };
+  const r = dispatch('get-item', ['--id', 'KAN-1'], { cwd, load: (n) => (n === 'jira' ? jira : github) });
+  assert.deepEqual(r.changes, [{ id: '31', url: 'u', state: 'open', args: ['--for', 'KAN-1'] }]);
+});
+
+test('with Jira as the tracker, a push links the branch, and save-change links the pull request', () => {
+  const cwd = repo({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN' });
+  const links = [];
+  const jira = { name: 'jira', roles: ['tracker'], commands: {
+    'get-item': () => ({ ok: true, item: { id: 'KAN-1', kind: 'feature' }, changes: [] }),
+    'link-change': (args) => { links.push(args); return args.includes('pr') ? { ok: false, code: 'PROVIDER_ERROR', message: 'Jira said no.' } : { ok: true, linked: true }; },
+  } };
+  const github = { name: 'github', roles: ['tracker', 'code'], commands: {
+    'push-change': () => ({ ok: true, branch: 'feature-KAN-1/x', url: 'https://github.com/octo/repo/tree/feature-KAN-1/x', pushed: true }),
+    'save-change': () => ({ ok: true, change: { id: '31', url: 'https://github.com/octo/repo/pull/31' }, created: true, closes: [] }),
+  } };
+  const opts = { cwd, load: (n) => (n === 'jira' ? jira : github) };
+  assert.deepEqual(dispatch('push-change', [], opts).link, { linked: true });
+  const saved = dispatch('save-change', ['--for', 'KAN-1', '--file', '-'], opts);
+  assert.equal(saved.ok, true, 'a failed link never fails the change');
+  assert.deepEqual(saved.link, { linked: false, message: 'Jira said no.' });
+  assert.deepEqual(links, [
+    ['--id', 'KAN-1', '--url', 'https://github.com/octo/repo/tree/feature-KAN-1/x', '--kind', 'branch', '--title', 'feature-KAN-1/x'],
+    ['--id', 'KAN-1', '--url', 'https://github.com/octo/repo/pull/31', '--kind', 'pr', '--title', 'Pull request #31'],
+  ]);
 });

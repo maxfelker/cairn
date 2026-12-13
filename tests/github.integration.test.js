@@ -809,11 +809,11 @@ test('push-change: pushes new commits, then reports nothing new', () => {
 
   const first = gh.run('push-change');
   assert.equal(first.status, 0, JSON.stringify(first.json));
-  assert.deepEqual(first.json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', pushed: true });
+  assert.deepEqual(first.json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', url: 'https://github.com/octo/repo/tree/feature-8/zoom-keys', pushed: true });
   assert.equal(gh.git('ls-remote', '--heads', 'origin', 'feature-8/zoom-keys').split(/\s/)[0], gh.git('rev-parse', 'HEAD').trim());
   assert.equal(gh.git('rev-parse', '--abbrev-ref', '@{upstream}').trim(), 'origin/feature-8/zoom-keys', 'the upstream is set');
 
-  assert.deepEqual(gh.run('push-change').json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', pushed: false });
+  assert.deepEqual(gh.run('push-change').json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', url: 'https://github.com/octo/repo/tree/feature-8/zoom-keys', pushed: false });
 
   gh.commit('zoom.js', '// zoom, clamped\n', 'Clamp the zoom range');
   assert.equal(gh.run('push-change').json.pushed, true);
@@ -1626,4 +1626,63 @@ test('publish-release: missing access, empty notes, and wrong usage release noth
   assert.equal(gh.run('publish-release', '--tag', 'v0.1.0', '--target', 'main', '--file', notes, '--approved').status, 2);
   assert.equal(gh.run('publish-release', '--tag', 'v0.1.0', '--target', head, '--approved').status, 2);
   assert.equal(releaseCalls(gh, 'create').length, 0);
+});
+
+// --- An item in another tracker, such as the Jira key KAN-12 ---
+
+test('start-change: a Jira key gets a plain branch that names its kind and key, and is found again', () => {
+  const gh = changeRepo();
+  const { status, json } = gh.run('start-change', '--for', 'KAN-12', '--kind', 'feature', '--name', 'jira-setup');
+  assert.equal(status, 0, JSON.stringify(json));
+  assert.deepEqual(json, { ok: true, provider: 'github', branch: 'feature-KAN-12/jira-setup', created: true, linked: false });
+  assert.equal(gh.state().calls.some((c) => c[0] === 'issue'), false, 'no gh issue call for a Jira key');
+
+  gh.commit('a.txt', 'a\n', 'Add a');
+  gh.run('push-change');
+  gh.git('checkout', '-q', 'main');
+  gh.git('branch', '-D', 'feature-KAN-12/jira-setup');
+  // A later run, with no short name, finds the branch on the remote.
+  assert.deepEqual(gh.run('start-change', '--for', 'KAN-12').json, { ok: true, provider: 'github', branch: 'feature-KAN-12/jira-setup', created: false, linked: false });
+  // KAN-1 is another item, even though KAN-12 starts with it.
+  gh.git('checkout', '-q', 'main');
+  assert.equal(gh.run('start-change', '--for', 'KAN-1').json.code, 'NAME_NEEDED');
+});
+
+test('save-change: a Jira key starts the title, once, and GitHub closes nothing for it', () => {
+  const gh = changeRepo();
+  gh.run('start-change', '--for', 'KAN-12', '--kind', 'feature', '--name', 'jira-setup');
+  gh.commit('a.txt', 'a\n', 'Add a\n\nFor KAN-14.');
+  gh.run('push-change');
+  const draft = gh.draft('pr.md', '# A developer can set up Jira\n\nThe body.\n');
+  const { status, json } = gh.run('save-change', '--for', 'KAN-12', '--file', draft);
+  assert.equal(status, 0, JSON.stringify(json));
+  assert.deepEqual([json.created, json.closes], [true, []]);
+  const pull = gh.state().pulls[0];
+  assert.equal(pull.title, 'KAN-12: A developer can set up Jira');
+  assert.equal(pull.body, 'The body.\n');
+  const again = gh.run('save-change', '--for', 'KAN-12', '--file', gh.draft('pr2.md', '# KAN-12: A developer can set up Jira\n\nThe body.\n')).json;
+  assert.equal(again.created, false);
+  assert.equal(gh.state().pulls[0].title, 'KAN-12: A developer can set up Jira');
+});
+
+test('find-changes lists the pull requests whose title or branch names a Jira key', () => {
+  const gh = changeRepo({ pulls: [
+    { number: 30, state: 'MERGED', head: 'feature-KAN-12/jira-setup', base: 'main', title: 'Set up Jira' },
+    { number: 31, state: 'OPEN', head: 'other', base: 'main', title: 'KAN-12: Add the router' },
+    { number: 32, state: 'OPEN', head: 'feature-KAN-1/x', base: 'main', title: 'KAN-1: Not this one' },
+  ] });
+  const { json } = gh.run('find-changes', '--for', 'KAN-12');
+  assert.deepEqual(json.changes, [
+    { id: '31', url: 'https://github.com/octo/repo/pull/31', state: 'open' },
+    { id: '30', url: 'https://github.com/octo/repo/pull/30', state: 'merged' },
+  ]);
+  assert.equal(gh.run('find-changes', '--for', '12').status, 2);
+});
+
+test('start-change: an untracked .cairn does not count as uncommitted work', () => {
+  const gh = changeRepo();
+  fs.writeFileSync(path.join(gh.cwd, '.cairn'), '{}');
+  assert.equal(gh.run('start-change', '--for', '8', '--name', 'zoom').json.ok, true);
+  gh.git('checkout', '-q', 'main');
+  assert.equal(gh.run('start-change', '--for', 'KAN-12', '--kind', 'feature', '--name', 'jira-setup').json.ok, true);
 });

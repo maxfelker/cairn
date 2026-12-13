@@ -341,3 +341,36 @@ test('the router sends a comment on a Jira key to Jira', () => {
   const { out } = c.router('comment', '--on', 'KAN-2', '--file', draftFile('**Decision:** Cards only.'));
   assert.equal(out.provider, 'jira');
 });
+
+test('queries read every page of results', () => {
+  const many = Array.from({ length: 7 }, (_, n) => ({ key: `KAN-${n + 10}`, type: 'Feature', summary: `A shopper can do thing ${n}` }));
+  const c = jiraClone({ state: { ...PLAN, pageSize: 3, items: [...PLAN.items, ...many] } });
+  const { out } = c.run('list-items', '--kind', 'feature');
+  assert.equal(out.items.length, 8);
+  const pages = c.calls().filter((a) => a[2] === 'query');
+  assert.equal(pages.length, 3);
+  assert.ok(pages[2].includes('--after'));
+});
+
+test('a query that passes the page limit fails instead of reading without end', () => {
+  const many = Array.from({ length: 20 }, (_, n) => ({ key: `KAN-${n + 10}`, type: 'Feature', summary: `Thing ${n}` }));
+  const c = jiraClone({ state: { ...PLAN, pageSize: 1, items: [...PLAN.items, ...many] } });
+  const { out } = c.run('list-items', '--kind', 'feature');
+  assert.equal(out.code, 'PROVIDER_ERROR');
+  assert.match(out.message, /more than 2000 work items/);
+});
+
+test('link-change shows a branch or a pull request on the work item, once', () => {
+  const c = jiraClone({ state: PLAN });
+  const url = 'https://github.com/octo/repo/pull/31';
+  assert.deepEqual(c.run('link-change', '--id', 'KAN-2', '--url', url, '--kind', 'pr', '--title', 'Pull request #31').out, { ok: true, provider: 'jira', linked: true });
+  c.run('link-change', '--id', 'KAN-2', '--url', url, '--kind', 'pr', '--title', 'Pull request #31');
+  assert.deepEqual(commentsOn(c, 'KAN-2').links, [{ kind: 'pr', target: url, title: 'Pull request #31' }]);
+  assert.equal(c.run('link-change', '--id', 'KAN-99', '--url', url, '--kind', 'pr', '--title', 'x').out.code, 'TARGET_UNAVAILABLE');
+});
+
+test('get-item writes comment times in UTC, as the contract does', () => {
+  const state = { ...PLAN, items: PLAN.items.map((i) => (i.key === 'KAN-2' ? { ...i, comments: [{ id: '100', body: 'Hi.', created: '2026-12-12T13:41:34.261-0800' }] } : i)) };
+  const { out } = jiraClone({ state }).run('get-item', '--id', 'KAN-2');
+  assert.equal(out.comments[0].at, '2026-12-12T21:41:34.261Z');
+});

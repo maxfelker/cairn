@@ -36,7 +36,7 @@ const CODES = [
 
 const ACTIONS = ['comment', 'create-item', 'label', 'link-child', 'push', 'propose-change', 'merge', 'release'];
 
-const COMMANDS = ['target', 'auth', 'access', 'check', 'comment', 'find-item', 'get-item', 'list-items', 'order-children', 'save-item', 'start-change', 'push-change', 'save-change', 'get-change', 'get-image', 'reply', 'merge-change', 'list-changes', 'publish-release'];
+const COMMANDS = ['target', 'auth', 'access', 'check', 'comment', 'find-item', 'get-item', 'list-items', 'order-children', 'save-item', 'start-change', 'push-change', 'save-change', 'get-change', 'get-image', 'reply', 'merge-change', 'list-changes', 'publish-release', 'find-changes', 'link-change'];
 
 const KINDS = ['epic', 'feature', 'task', 'bug'];
 
@@ -45,11 +45,11 @@ const KINDS = ['epic', 'feature', 'task', 'bug'];
 const SETUP = ['target', 'auth', 'access', 'check', 'comment'];
 const ROLES = {
   tracker: {
-    commands: [...SETUP, 'find-item', 'get-item', 'list-items', 'order-children', 'save-item'],
+    commands: [...SETUP, 'find-item', 'get-item', 'list-items', 'order-children', 'save-item', 'link-change'],
     actions: ['comment', 'create-item', 'label', 'link-child'],
   },
   code: {
-    commands: [...SETUP, 'start-change', 'push-change', 'save-change', 'get-change', 'get-image', 'reply', 'merge-change', 'list-changes', 'publish-release'],
+    commands: [...SETUP, 'start-change', 'push-change', 'save-change', 'get-change', 'get-image', 'reply', 'merge-change', 'list-changes', 'publish-release', 'find-changes'],
     actions: ['comment', 'push', 'propose-change', 'merge', 'release'],
   },
 };

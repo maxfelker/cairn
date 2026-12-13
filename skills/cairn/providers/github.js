@@ -6,7 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { KINDS, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, matchItems } = require('./lib.js');
+const { KINDS, SETUP_FILE, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, matchItems } = require('./lib.js');
 
 const PROVIDER = 'github';
 const HOST = 'github.com';
@@ -664,7 +664,7 @@ function branchName(kind, id, name) {
 // branch needs `name`. Branches with the old names, `<id>-<title>` and
 // `<id>-<name>`, are still found. A dirty working tree is refused, never
 // stashed.
-function startChange({ exec = run, cwd, id, name, partial = false } = {}) {
+function startChange({ exec = run, cwd, id, name, partial = false, kind } = {}) {
   const t = target({ exec, cwd });
   if (!t.ok) return t;
   const repo = t.target;
@@ -672,6 +672,7 @@ function startChange({ exec = run, cwd, id, name, partial = false } = {}) {
 
   const a = access({ exec, cwd, repo, action: 'push' });
   if (!a.ok) return a;
+  if (TRACKER_KEY.test(id)) return startKeyedChange(ctx, t, { key: id, name, kind });
 
   const issue = api(ctx, [`repos/${repo}/issues/${id}`]);
   if (!issue.ok) {
@@ -702,7 +703,7 @@ function startChange({ exec = run, cwd, id, name, partial = false } = {}) {
   const current = currentBranch(ctx);
   if (branch && current === branch) return done(false);
 
-  if (git(ctx, ['status', '--porcelain']).stdout.trim()) {
+  if (dirty(ctx)) {
     return fail(
       'DIRTY_TREE',
       `The working tree has changes that are not committed, and the clone is on ${current || 'no branch'}, not on the branch for #${id}.`,
@@ -737,8 +738,66 @@ function startChange({ exec = run, cwd, id, name, partial = false } = {}) {
   return done(true);
 }
 
+// Does the clone have changes that are not committed? Cairn's own .cairn
+// file does not count, so a developer who has not added it to .gitignore
+// yet can still start a change.
+function dirty(ctx) {
+  return git(ctx, ['status', '--porcelain']).stdout.split('\n').some((l) => l.trim() && l !== `?? ${SETUP_FILE}`);
+}
+
+// A work item key from another tracker, such as the Jira key KAN-12.
+// GitHub issues are numbers.
+const TRACKER_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
+
+// The branch for a tracker key: the first local or remote branch whose
+// name has `-<key>/`, such as feature-KAN-12/jira-setup, or null.
+function keyedBranch(ctx, remote, key) {
+  const named = (b) => b === key || b.startsWith(`${key}/`) || b.includes(`-${key}/`);
+  const local = git(ctx, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']).stdout.split('\n').find(named);
+  if (local) return { branch: local, local: true };
+  const r = git(ctx, ['ls-remote', '--heads', remote]);
+  const there = r.stdout.split('\n').map((l) => l.split('refs/heads/')[1]).filter(Boolean).find(named);
+  return { branch: there || null, local: false };
+}
+
+// Start or resume the change for an item in another tracker. GitHub can
+// link a branch only to its own issues, so the branch is plain, and its
+// name carries the key: `<kind>-<key>/<name>`.
+function startKeyedChange(ctx, t, { key, name, kind }) {
+  const found = keyedBranch(ctx, t.remote, key);
+  let branch = found.branch;
+  const done = (created) => ({ ok: true, provider: PROVIDER, branch, created, linked: false });
+  const current = currentBranch(ctx);
+  if (branch && current === branch) return done(false);
+  if (!branch && !name) return nameNeeded(key);
+  if (dirty(ctx)) {
+    return fail(
+      'DIRTY_TREE',
+      `The working tree has changes that are not committed, and the clone is on ${current || 'no branch'}, not on the branch for ${key}.`,
+      'Commit, stash, or discard those changes yourself, then ask again. Cairn does not stash or discard them for you.',
+    );
+  }
+  const fetched = git(ctx, ['fetch', t.remote, BASE]);
+  if (!fetched.ok) return gitFailed(`fetch ${BASE} from ${t.remote}`, fetched);
+  let r;
+  if (branch && found.local) {
+    r = git(ctx, ['checkout', branch]);
+  } else if (branch) {
+    const got = git(ctx, ['fetch', t.remote, branch]);
+    if (!got.ok) return gitFailed(`fetch ${branch} from ${t.remote}`, got);
+    r = git(ctx, ['checkout', '-b', branch, '--track', `${t.remote}/${branch}`]);
+  } else {
+    branch = branchName(kind, key, name);
+    r = git(ctx, ['checkout', '-b', branch, '--no-track', `${t.remote}/${BASE}`]);
+    if (!r.ok) return gitFailed(`create the branch ${branch}`, r);
+    return done(true);
+  }
+  if (!r.ok) return gitFailed(`switch to the branch ${branch}`, r);
+  return done(false);
+}
+
 function nameNeeded(id) {
-  return fail('NAME_NEEDED', `#${id} has no branch yet, and a new branch needs a short name.`, 'Run start-change again with --name <short-name>: a few lowercase words joined by hyphens.');
+  return fail('NAME_NEEDED', `${TRACKER_KEY.test(id) ? id : `#${id}`} has no branch yet, and a new branch needs a short name.`, 'Run start-change again with --name <short-name>: a few lowercase words joined by hyphens.');
 }
 
 // Push the current change branch. Never the base branch, and never with
@@ -758,7 +817,7 @@ function pushChange({ exec = run, cwd } = {}) {
   const remote = remoteHead(ctx, t.remote, branch);
   if (!remote.ok) return gitFailed(`read ${branch} on ${t.remote}`, remote.r);
   const head = git(ctx, ['rev-parse', 'HEAD']).stdout.trim();
-  if (remote.sha && remote.sha === head) return { ok: true, provider: PROVIDER, branch, pushed: false };
+  if (remote.sha && remote.sha === head) return { ok: true, provider: PROVIDER, branch, url: branchUrl(t.target, branch), pushed: false };
 
   const pushed = git(ctx, ['push', '-u', t.remote, 'HEAD']);
   if (!pushed.ok) {
@@ -771,8 +830,10 @@ function pushChange({ exec = run, cwd } = {}) {
         : undefined,
     );
   }
-  return { ok: true, provider: PROVIDER, branch, pushed: true };
+  return { ok: true, provider: PROVIDER, branch, url: branchUrl(t.target, branch), pushed: true };
 }
+
+const branchUrl = (repo, branch) => `https://${HOST}/${repo}/tree/${branch}`;
 
 // The lines that end a pull request description and say what it delivers.
 // The command writes them, so the links are the same every time.
@@ -816,6 +877,16 @@ function saveChange({ exec = run, cwd, id, file, partial = false, closes = [] } 
     return fail('NOT_PUSHED', `The branch ${branch} is not on ${t.remote} yet, so there is nothing to review.`, 'Push it first: run push-change.');
   }
 
+  // An item in another tracker: the title starts with its key, so the
+  // tracker and reviewers can find the change. GitHub closes none of its
+  // issues for it, so there is nothing to check.
+  if (TRACKER_KEY.test(id)) {
+    const title = draft.title.startsWith(`${id}: `) ? draft.title : `${id}: ${draft.title}`;
+    const opened = openChange(ctx, repo, branch, title, `${draft.body.replace(/\s+$/, '')}\n`);
+    if (!opened.ok) return opened;
+    return { ok: true, provider: PROVIDER, change: opened.change, created: opened.created, closes: [] };
+  }
+
   const issue = api(ctx, [`repos/${repo}/issues/${id}`]);
   if (!issue.ok) {
     if (issue.result) return issue.result;
@@ -830,23 +901,10 @@ function saveChange({ exec = run, cwd, id, file, partial = false, closes = [] } 
   }
   const body = withLinks(draft.body, id, partial, wanted);
 
-  const list = exec('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--state', 'open', '--json', 'number,url'], { cwd });
-  if (!list.ok) return providerError(`listing pull requests for ${branch}`, list);
-  const existing = JSON.parse(list.stdout)[0] || null;
-
-  let change;
-  if (existing) {
-    const r = exec('gh', ['pr', 'edit', String(existing.number), '--repo', repo, '--title', draft.title, '--body-file', '-'], { cwd, input: body });
-    if (!r.ok) return providerError(`updating pull request #${existing.number}`, r);
-    change = { id: String(existing.number), url: existing.url };
-  } else {
-    const r = exec('gh', ['pr', 'create', '--repo', repo, '--base', BASE, '--head', branch, '--title', draft.title, '--body-file', '-'], { cwd, input: body });
-    if (!r.ok) return providerError(`opening a pull request for ${branch}`, r);
-    const url = r.stdout.trim().split('\n').pop().trim();
-    const number = (/\/pull\/(\d+)/.exec(url) || [])[1];
-    if (!number) return fail('PROVIDER_ERROR', `GitHub opened a pull request for ${branch}, but did not report its number.`, 'Find it with gh pr list, then save again.');
-    change = { id: number, url };
-  }
+  const opened = openChange(ctx, repo, branch, draft.title, body);
+  if (!opened.ok) return opened;
+  const { change } = opened;
+  const existing = !opened.created;
 
   // What will merging close? Read it back, because a closing word in the
   // description or a linked branch can add an item nobody asked for.
@@ -875,6 +933,40 @@ function saveChange({ exec = run, cwd, id, file, partial = false, closes = [] } 
       `Check that ${refs(missing)} is an open issue in ${repo}, then save again.`,
     );
   return { ...result, change, closes: got };
+}
+
+// Open the pull request for a branch, or update the open one.
+function openChange({ exec, cwd }, repo, branch, title, body) {
+  const list = exec('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--state', 'open', '--json', 'number,url'], { cwd });
+  if (!list.ok) return providerError(`listing pull requests for ${branch}`, list);
+  const existing = JSON.parse(list.stdout)[0] || null;
+  if (existing) {
+    const r = exec('gh', ['pr', 'edit', String(existing.number), '--repo', repo, '--title', title, '--body-file', '-'], { cwd, input: body });
+    if (!r.ok) return providerError(`updating pull request #${existing.number}`, r);
+    return { ok: true, change: { id: String(existing.number), url: existing.url }, created: false };
+  }
+  const r = exec('gh', ['pr', 'create', '--repo', repo, '--base', BASE, '--head', branch, '--title', title, '--body-file', '-'], { cwd, input: body });
+  if (!r.ok) return providerError(`opening a pull request for ${branch}`, r);
+  const url = r.stdout.trim().split('\n').pop().trim();
+  const number = (/\/pull\/(\d+)/.exec(url) || [])[1];
+  if (!number) return fail('PROVIDER_ERROR', `GitHub opened a pull request for ${branch}, but did not report its number.`, 'Find it with gh pr list, then save again.');
+  return { ok: true, change: { id: number, url }, created: true };
+}
+
+// The pull requests for an item in another tracker: those whose title
+// starts with its key, or whose branch names it, newest first.
+// shortcut: reads the 200 newest pull requests, page with gh api when a repository needs more.
+function findChanges({ exec = run, cwd, ref } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const r = exec('gh', ['pr', 'list', '--repo', t.target, '--state', 'all', '--limit', '200', '--json', 'number,url,state,title,headRefName'], { cwd });
+  if (r.missing) return fail('CLI_MISSING', 'The GitHub CLI (gh) is not installed.', 'Install it from https://cli.github.com, then run gh auth login.');
+  if (!r.ok) return providerError(`listing pull requests for ${ref}`, r);
+  const branch = (b) => b === ref || b.startsWith(`${ref}/`) || b.includes(`-${ref}/`);
+  const changes = JSON.parse(r.stdout)
+    .filter((p) => p.title.startsWith(`${ref}:`) || branch(p.headRefName || ''))
+    .map((p) => ({ id: String(p.number), url: p.url, state: p.state.toLowerCase() }));
+  return { ok: true, provider: PROVIDER, changes };
 }
 
 // Is this comment Cairn's? It is when a line is the plain or keyed marker.
@@ -1493,17 +1585,18 @@ const SHORT_NAME_MAX = 40;
 // `--partial` takes no value here, so take it out before reading the pairs.
 function startChangeArgs(args) {
   const partial = args.includes('--partial');
-  const f = flags(args.filter((a) => a !== '--partial'), ['for', 'name']);
-  if (!f || !/^\d+$/.test(f.for || '')) return null;
+  const f = flags(args.filter((a) => a !== '--partial'), ['for', 'name', 'kind']);
+  if (!f || !(/^\d+$/.test(f.for || '') || TRACKER_KEY.test(f.for || ''))) return null;
+  if (f.kind !== undefined && (!TRACKER_KEY.test(f.for) || !KINDS.includes(f.kind))) return null;
   if (f.name !== undefined && (!SHORT_NAME.test(f.name) || f.name.length > SHORT_NAME_MAX)) return null;
-  return startChange({ id: f.for, name: f.name, partial });
+  return startChange({ id: f.for, name: f.name, partial, kind: f.kind });
 }
 
 // `--partial` takes no value here, so take it out before reading the pairs.
 function saveChangeArgs(args) {
   const partial = args.includes('--partial');
   const f = flags(args.filter((a) => a !== '--partial'), ['for', 'file', 'closes']);
-  if (!f || !/^\d+$/.test(f.for || '') || !f.file) return null;
+  if (!f || !(/^\d+$/.test(f.for || '') || TRACKER_KEY.test(f.for || '')) || !f.file) return null;
   if (f.closes !== undefined && (!partial || !/^\d+(,\d+)*$/.test(f.closes))) return null;
   return saveChange({ id: f.for, file: f.file, partial, closes: f.closes ? f.closes.split(',') : [] });
 }
@@ -1548,6 +1641,17 @@ const commands = {
   'merge-change': mergeChangeArgs,
   'list-changes': listChangesArgs,
   'publish-release': publishReleaseArgs,
+  // GitHub links its own issues to their branches and pull requests.
+  'link-change': (args) => {
+    const f = flags(args, ['id', 'url', 'kind', 'title']);
+    if (!f || !f.id || !f.url || !['branch', 'pr'].includes(f.kind) || !f.title) return null;
+    const t = target();
+    return t.ok ? { ok: true, provider: PROVIDER, linked: false } : t;
+  },
+  'find-changes': (args) => {
+    const f = flags(args, ['for']);
+    return f && TRACKER_KEY.test(f.for || '') ? findChanges({ ref: f.for }) : null;
+  },
 };
 
 if (require.main === module) {

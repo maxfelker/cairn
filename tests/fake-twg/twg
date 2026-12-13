@@ -135,8 +135,12 @@ if (argv[0] === 'jira' && argv[1] === 'workitem') {
     out({ apiVersion: 'v2', command: 'jira.workitem.get', data: [{ ...summary(i), description: adf(i.description), comments }] });
   }
   if (argv[2] === 'query') {
+    // Pages of state.pageSize (default 100), with TWG's pageInfo cursor.
     const hits = items().filter((i) => matches(i, opt('--jql')));
-    out({ apiVersion: 'v2', command: 'jira.workitem.query', data: { issues: hits.map(summary) } });
+    const size = Math.min(Number(opt('--limit') || 100), state.pageSize || 100);
+    const start = Number(opt('--after') || 0);
+    const next = start + size < hits.length ? String(start + size) : null;
+    out({ apiVersion: 'v2', command: 'jira.workitem.query', data: { issues: hits.slice(start, start + size).map(summary) }, pageInfo: { hasNextPage: Boolean(next), nextCursor: next } });
   }
   if (argv[2] === 'create') {
     const project = opt('--space');
@@ -170,6 +174,14 @@ if (argv[0] === 'jira' && argv[1] === 'workitem') {
     i.properties = { ...(i.properties || {}), [opt('--property-key')]: JSON.parse(opt('--value-json')) };
     save();
     out({ apiVersion: 'v2', command: 'jira.workitem.property.set', data: { success: true } });
+  }
+  if (argv[2] === 'link' && ['branch', 'pr'].includes(argv[3])) {
+    const i = find(opt('--id'));
+    if (!i) notFound('Issue does not exist or you do not have permission to see it.');
+    i.links = (i.links || []).filter((l) => l.target !== opt('--target'));
+    i.links.push({ kind: argv[3], target: opt('--target'), title: opt('--title') });
+    save();
+    out({ apiVersion: 'v2', command: `jira.workitem.link.${argv[3]}`, data: { success: true } });
   }
   if (verb === 'property get') {
     const i = find(opt('--issue-id'));

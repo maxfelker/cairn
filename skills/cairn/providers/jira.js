@@ -254,12 +254,22 @@ function kindJql(t, spec) {
   return `project = ${t.project} AND issuetype = "${spec.type}"${label} AND statusCategory != Done ORDER BY created ASC`;
 }
 
-// Run a JQL query. Returns the issues, at most the first 100.
-// shortcut: reads one page of 100 items, page with --after when a project needs more.
+// Run a JQL query, and read every page of its results, up to MAX_PAGES.
+const PAGE = 100;
+const MAX_PAGES = Number(process.env.CAIRN_JIRA_MAX_PAGES || 20);
 function query(ctx, t, jql, what) {
-  const r = twg(ctx, t.site, ['jira', 'workitem', 'query', '--jql', jql, '--fields', 'summary,status,issuetype,labels,parent', '--limit', '100']);
-  if (!r.ok) return twgFailed(r, t, what);
-  return { ok: true, issues: (parse(r).data || {}).issues || [] };
+  const issues = [];
+  let after = null;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const r = twg(ctx, t.site, ['jira', 'workitem', 'query', '--jql', jql, '--fields', 'summary,status,issuetype,labels,parent', '--limit', String(PAGE), ...(after ? ['--after', after] : [])]);
+    if (!r.ok) return twgFailed(r, t, what);
+    const data = parse(r);
+    issues.push(...((data.data || {}).issues || []));
+    const info = data.pageInfo || {};
+    if (!info.hasNextPage || !info.nextCursor) return { ok: true, issues };
+    after = info.nextCursor;
+  }
+  return fail('PROVIDER_ERROR', `Jira returned more than ${MAX_PAGES * PAGE} work items while ${what}.`, `Narrow the request, or close work items in ${t.project} that are done.`);
 }
 
 // One work item, by key.
@@ -324,7 +334,8 @@ function getItem({ exec = run, cwd, id } = {}) {
       author: c.author && c.author.displayName,
       body: commentBody(adfToMarkdown(c.body), mark),
       url: `${browse(t, i.key)}?focusedCommentId=${c.id}`,
-      at: c.created,
+      // Jira writes local time with an offset, and the contract's times are UTC.
+      at: c.created ? new Date(c.created).toISOString() : null,
       cairn: Boolean(mark),
       images: [],
     };
@@ -549,6 +560,19 @@ function comment({ exec = run, cwd, id, file, key } = {}) {
   return { ok: true, provider: PROVIDER, comment: toComment(cid), created: true, changed: true, replaces: latest ? toComment(latest) : null };
 }
 
+// Show a branch or a pull request on the work item, as a remote link.
+// TWG keys the link by its URL, so linking again changes nothing.
+function linkChange({ exec = run, cwd, id, url, kind, title } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const a = access({ exec, cwd, action: 'link-child' });
+  if (!a.ok) return a;
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'link', kind, '--id', id, '--target', url, '--title', title]);
+  if (!r.ok) return twgFailed(r, t, `linking ${url} on ${id}`);
+  return { ok: true, provider: PROVIDER, linked: true };
+}
+
 const commands = {
   target: (args) => (args.length ? null : target()),
   auth: (args) => (args.length ? null : auth()),
@@ -582,6 +606,11 @@ const commands = {
     if (!ids.every((i) => KEY.test(i)) || new Set(ids).size !== ids.length) return null;
     return orderChildren({ parent: f.parent, ids });
   },
+  'link-change': (args) => {
+    const f = flags(args, ['id', 'url', 'kind', 'title']);
+    if (!f || !KEY.test(f.id || '') || !/^https:\/\//.test(f.url || '') || !['branch', 'pr'].includes(f.kind) || !f.title) return null;
+    return linkChange(f);
+  },
   'save-item': (args) => {
     const f = flags(args, ['kind', 'file', 'parent', 'id']);
     if (!f || !KINDS.includes(f.kind) || !f.file) return null;
@@ -594,4 +623,4 @@ if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment, linkChange };

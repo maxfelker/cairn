@@ -19,6 +19,9 @@ const DEFAULT = 'github';
 // A Jira work item key, such as KAN-12. Other ids are numbers.
 const KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 
+// The Jira key a branch names, as in feature-KAN-12/jira-setup.
+const BRANCH_KEY = /(?:^|-)([A-Z][A-Z0-9_]+-\d+)\//;
+
 function load(name) {
   const file = path.join(PROVIDERS, `${name}.js`);
   if (!/^[a-z][a-z0-9-]*$/.test(name) || !fs.existsSync(file)) return null;
@@ -70,13 +73,47 @@ function dispatch(name, args, opts = {}) {
   if (!a.ok) return a;
   const role = roleOf(name, args);
   if (a.tracker === a.code) return a.code.commands[name](args);
-  if (role !== 'both') return a[role].commands[name](args);
+  if (role !== 'both') return joined(a, name, args);
   const tracker = a.tracker.commands[name](args);
   if (tracker === null) return null;
   const codeHost = a.code.commands[name](args);
   if (codeHost === null) return null;
   const failed = [tracker, codeHost].find((r) => !r.ok);
   return failed ? { ...failed, tracker, codeHost } : { ok: true, tracker, codeHost };
+}
+
+// A command of one role, with what the other role adds when the tracker
+// and the code host differ.
+function joined(a, name, args) {
+  const value = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
+  const unit = value('--for');
+  // The code host names a branch by the item's kind, which only the tracker knows.
+  if (name === 'start-change' && KEY.test(unit || '') && value('--kind') === undefined) {
+    const item = a.tracker.commands['get-item'](['--id', unit]);
+    if (!item || !item.ok) return item;
+    args = item.item.kind ? [...args, '--kind', item.item.kind] : args;
+  }
+  const result = a[roleOf(name, args)].commands[name](args);
+  // Show the pushed branch and the pull request on the item. A failed link
+  // is reported, and never fails the change.
+  const link = (key, url, kind, title) => {
+    const r = a.tracker.commands['link-change'](['--id', key, '--url', url, '--kind', kind, '--title', title]);
+    return r && r.ok ? { linked: true } : { linked: false, message: r ? r.message : 'The tracker could not link it.' };
+  };
+  if (name === 'push-change' && result && result.ok) {
+    const key = (BRANCH_KEY.exec(result.branch) || [])[1];
+    if (key) return { ...result, link: link(key, result.url, 'branch', result.branch) };
+  }
+  if (name === 'save-change' && result && result.ok && KEY.test(unit || '')) {
+    return { ...result, link: link(unit, result.change.url, 'pr', `Pull request #${result.change.id}`) };
+  }
+  // A tracker that is not the code host does not know an item's changes.
+  if (name === 'get-item' && result && result.ok && KEY.test(result.item.id)) {
+    const found = a.code.commands['find-changes'](['--for', result.item.id]);
+    if (!found.ok) return found;
+    return { ...result, changes: found.changes };
+  }
+  return result;
 }
 
 // Write .cairn with the code source and the tracker source, after checking

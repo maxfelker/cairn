@@ -6,8 +6,11 @@
 //
 //   CAIRN_JIRA_TEST=example.atlassian.net/KAN node --test tests/jira.integration.test.js
 //
-// It needs twg, logged in to that site. It creates an epic, a feature, and a
-// task, each titled with this run's id, and deletes them at the end.
+// It needs twg, logged in to that site, and gh, logged in to GitHub. It
+// reads the pull requests of the repository it runs in, and writes nothing
+// there. In Jira it creates an epic, a feature, and two tasks, each titled
+// with this run's id, links a change on the feature, and deletes the work
+// items at the end.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -25,8 +28,12 @@ test('a developer can plan a Jira epic down to its tasks', { skip, timeout: 3000
   const run = `run-${Date.now().toString(36)}`;
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-jira-it-'));
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd });
-  execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:octo/repo.git'], { cwd });
-  fs.writeFileSync(path.join(cwd, '.cairn'), JSON.stringify({ code: 'github:octo/repo', tracker: `jira:${SOURCE}` }));
+  // The code host is the repository this test runs in, because get-item
+  // asks it for the item's pull requests. Nothing is written to it.
+  const origin = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: __dirname, encoding: 'utf8' }).trim();
+  const repo = /github\.com[:/](.+?)(?:\.git)?$/.exec(origin)[1];
+  execFileSync('git', ['remote', 'add', 'origin', origin], { cwd });
+  fs.writeFileSync(path.join(cwd, '.cairn'), JSON.stringify({ code: `github:${repo}`, tracker: `jira:${SOURCE}` }));
 
   const node = (file, args, input) => {
     const r = spawnSync(process.execPath, [file, ...args], { cwd, input, encoding: 'utf8' });
@@ -51,8 +58,7 @@ test('a developer can plan a Jira epic down to its tasks', { skip, timeout: 3000
     return r;
   };
 
-  // The code source is a placeholder, so check only the tracker.
-  assert.equal(node(path.join(SKILL, 'providers', 'jira.js'), ['check']).ok, true);
+  assert.equal(cairn('check').ok, true);
 
   // Plan an idea: the epic. Saving it again finds the same item.
   const epicText = `# Testers can see a Cairn plan in Jira ${run}\n\n## Understanding the problem\n\nA tester cannot see the plan.\n\n## What success looks like\n\nThe plan shows in Jira.\n\n## Persona\n\nA tester checks Cairn.\n\n- Check plans\n\n## Acceptance Criteria\n\n1. A tester can see the epic\n\n## Out of scope\n\nNothing.\n`;
@@ -86,4 +92,15 @@ test('a developer can plan a Jira epic down to its tasks', { skip, timeout: 3000
   const step = node(path.join(SKILL, 'next.js'), ['-'], JSON.stringify(read));
   assert.deepEqual([step.step, step.item.id], ['work-on-child', first.item.id]);
   assert.equal(cairn('find-item', '--query', `the first step ${run}`).matches[0].id, first.item.id);
+
+  // Link a change on the item. Linking the same URL again makes no second link.
+  const url = 'https://github.com/octo/repo/pull/1';
+  for (let i = 0; i < 2; i += 1) {
+    const linked = node(path.join(SKILL, 'providers', 'jira.js'), ['link-change', '--id', feature.item.id, '--url', url, '--kind', 'pr', '--title', 'Pull request #1']);
+    assert.equal(linked.ok, true, JSON.stringify(linked));
+  }
+  const links = spawnSync('twg', ['jira', 'workitem', 'get', feature.item.id, '--remote-links', '-o', 'json', '--output-summary', 'none', '--site', site], { env: { ...process.env, TWG_AGENT_DEFAULTS: '1' }, encoding: 'utf8' });
+  const data = JSON.parse(links.stdout).data;
+  const remote = ((Array.isArray(data) ? data[0] : data).remoteLinks || []).filter((l) => l.object && l.object.url === url);
+  assert.equal(remote.length, 1);
 });
