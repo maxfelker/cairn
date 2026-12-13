@@ -207,3 +207,18 @@ test('with Jira as the tracker, merge-change moves the closed Jira items to done
   assert.equal(down.ok, true, 'the merge stands');
   assert.equal(down.notClosed.length, 3);
 });
+
+test('with Jira as the tracker, list-changes adds the Jira items the merged changes closed, each read once', () => {
+  const cwd = repo({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN' });
+  const read = [];
+  const jira = { name: 'jira', roles: ['tracker'], commands: {
+    'get-item': ([, id]) => { read.push(id); return { ok: true, item: { id, url: `https://octo.atlassian.net/browse/${id}`, title: `Item ${id}`, kind: id === 'KAN-1' ? 'feature' : 'task', state: 'closed', body: 'x', images: [], parent: id === 'KAN-1' ? 'KAN-9' : 'KAN-1' }, children: [], comments: [] }; },
+  } };
+  const github = { name: 'github', roles: ['tracker', 'code'], commands: {
+    'list-changes': () => ({ ok: true, changes: [{ id: '31', closes: ['KAN-2', 'KAN-1'] }, { id: '32', closes: ['KAN-3', 'KAN-1', '7'] }], items: [{ id: '7', kind: 'bug' }] }),
+  } };
+  const r = dispatch('list-changes', [], { cwd, load: (n) => (n === 'jira' ? jira : github) });
+  assert.deepEqual(read, ['KAN-2', 'KAN-1', 'KAN-3']);
+  assert.deepEqual(r.items.map((i) => i.id), ['7', 'KAN-2', 'KAN-1', 'KAN-3']);
+  assert.deepEqual(r.items[2], { id: 'KAN-1', url: 'https://octo.atlassian.net/browse/KAN-1', title: 'Item KAN-1', kind: 'feature', state: 'closed', parent: 'KAN-9' });
+});

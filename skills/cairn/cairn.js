@@ -127,6 +127,19 @@ function joined(a, name, args) {
   if (name === 'save-change' && result && result.ok && KEY.test(unit || '')) {
     return { ...result, link: link(unit, result.change.url, 'pr', `Pull request #${result.change.id}`) };
   }
+  // Release notes group the work by feature, and only the tracker knows the
+  // Jira items the merged changes closed. Each item is read once.
+  if (name === 'list-changes' && result && result.ok) {
+    const keys = [...new Set(result.changes.flatMap((c) => c.closes).filter((id) => KEY.test(id)))];
+    const items = [];
+    for (const key of keys) {
+      const got = a.tracker.commands['get-item'](['--id', key]);
+      if (!got || !got.ok) return got;
+      const { id, url, title, kind, state, parent } = got.item;
+      items.push({ id, url, title, kind, state, parent });
+    }
+    return { ...result, items: [...result.items, ...items] };
+  }
   // A tracker that is not the code host does not know an item's changes.
   if (name === 'get-item' && result && result.ok && KEY.test(result.item.id)) {
     const found = a.code.commands['find-changes'](['--for', result.item.id]);
