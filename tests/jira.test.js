@@ -414,3 +414,20 @@ test('record-release reuses an unreleased version, and reports items that offer 
   assert.deepEqual(out.failed.map((f) => f.id), ['KAN-2']);
   assert.match(out.failed[0].message, /Turn on Releases in KAN's features/);
 });
+
+test('get-item lists the image attachments, and each comment lists the images it shows', () => {
+  const state = { ...PLAN, items: PLAN.items.map((i) => (i.key === 'KAN-2' ? {
+    ...i,
+    attachments: [
+      { id: '10003', filename: 'screen.png', mimeType: 'image/png' },
+      { id: '10004', filename: 'old.jpg', mimeType: 'image/jpeg' },
+      { id: '10005', filename: 'notes.pdf', mimeType: 'application/pdf' },
+    ],
+    comments: [{ id: '102', body: 'The button is cut off.\n\n![screen.png](attachment)', created: '2026-12-12T13:41:34.261-0800' }],
+  } : i)) };
+  const { out } = jiraClone({ state }).run('get-item', '--id', 'KAN-2');
+  const url = (id) => `https://api.atlassian.com/ex/jira/cloud-1/rest/api/3/attachment/content/${id}`;
+  assert.deepEqual(out.item.images, [{ url: url('10003'), alt: 'screen.png' }, { url: url('10004'), alt: 'old.jpg' }], 'images only, not the PDF');
+  assert.deepEqual(out.comments[0].images, [{ url: url('10003'), alt: 'screen.png' }]);
+  assert.equal(out.comments[0].body, 'The button is cut off.\n\n![screen.png](attachment)');
+});

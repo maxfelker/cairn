@@ -190,6 +190,16 @@ const KEY = /^([A-Z][A-Z0-9_]+)-(\d+)$/;
 // Jira stores descriptions and comments in its own document format (ADF).
 // This writes one back as Markdown, in the forms Cairn's drafts use, so a
 // saved draft reads back the same.
+// The file names of the images a document shows, from its media nodes.
+function mediaNames(node) {
+  if (!node) return [];
+  const here = node.type === 'media' && node.attrs && node.attrs.alt ? [node.attrs.alt] : [];
+  return [...here, ...(node.content || []).flatMap(mediaNames)];
+}
+
+// An attachment as an entry of an images list.
+const imageOf = (a) => ({ url: a.content, alt: a.filename });
+
 function adfToMarkdown(node) {
   if (!node) return '';
   const inline = (nodes = []) => nodes.map((n) => {
@@ -222,6 +232,10 @@ function adfToMarkdown(node) {
       case 'codeBlock': return `\`\`\`${(n.attrs && n.attrs.language) || ''}\n${kids.map((k) => k.text || '').join('')}\n\`\`\``;
       case 'blockquote': return kids.map(block).join('\n\n').split('\n').map((l) => `> ${l}`).join('\n');
       case 'rule': return '---';
+      // A pasted image: Jira keeps the file as an attachment, named by alt.
+      case 'media': return `![${(n.attrs && n.attrs.alt) || 'image'}](attachment)`;
+      case 'mediaSingle':
+      case 'mediaGroup': return kids.map(block).join('\n\n');
       default: return kids.length ? kids.map(block).join('\n\n') : inline([n]);
     }
   };
@@ -329,6 +343,11 @@ function getItem({ exec = run, cwd, id } = {}) {
 
   const i = got.issue;
   const body = adfToMarkdown(i.description);
+  const pictures = (i.attachment || []).filter((a) => /^image\//.test(a.mimeType || ''));
+  const shown = (doc) => {
+    const names = mediaNames(doc);
+    return pictures.filter((a) => names.includes(a.filename)).map(imageOf);
+  };
   const comments = (i.comments || (i.comment && i.comment.comments) || []).map((c) => {
     const mark = marks.marks[c.id];
     return {
@@ -339,15 +358,16 @@ function getItem({ exec = run, cwd, id } = {}) {
       // Jira writes local time with an offset, and the contract's times are UTC.
       at: c.created ? new Date(c.created).toISOString() : null,
       cairn: Boolean(mark),
-      images: [],
+      images: shown(c.body),
     };
   });
   const children = kids.issues.map((c) => ({ id: c.key, title: c.summary, kind: kindOf(c, kinds.specs), state: isDone(c) ? 'closed' : 'open' }));
   return {
     ok: true,
     provider: PROVIDER,
-    // shortcut: no images yet, because get-image cannot download Jira attachments; add both together.
-    item: { id: i.key, url: browse(t, i.key), title: i.summary, kind: kindOf(i, kinds.specs), state: isDone(i) ? 'closed' : 'open', body, images: [], parent: (i.parent && i.parent.key) || null },
+    // Every image attachment, because an image pasted in a comment is also
+    // an attachment of the item.
+    item: { id: i.key, url: browse(t, i.key), title: i.summary, kind: kindOf(i, kinds.specs), state: isDone(i) ? 'closed' : 'open', body, images: pictures.map(imageOf), parent: (i.parent && i.parent.key) || null },
     comments,
     children: inBodyOrder(children, body),
     changes: [],
