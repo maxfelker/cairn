@@ -810,7 +810,7 @@ function pushChange({ exec = run, cwd } = {}) {
   const remote = remoteHead(ctx, t.remote, branch);
   if (!remote.ok) return gitFailed(`read ${branch} on ${t.remote}`, remote.r);
   const head = git(ctx, ['rev-parse', 'HEAD']).stdout.trim();
-  if (remote.sha && remote.sha === head) return { ok: true, provider: PROVIDER, branch, pushed: false };
+  if (remote.sha && remote.sha === head) return { ok: true, provider: PROVIDER, branch, url: branchUrl(t.target, branch), pushed: false };
 
   const pushed = git(ctx, ['push', '-u', t.remote, 'HEAD']);
   if (!pushed.ok) {
@@ -823,8 +823,10 @@ function pushChange({ exec = run, cwd } = {}) {
         : undefined,
     );
   }
-  return { ok: true, provider: PROVIDER, branch, pushed: true };
+  return { ok: true, provider: PROVIDER, branch, url: branchUrl(t.target, branch), pushed: true };
 }
+
+const branchUrl = (repo, branch) => `https://${HOST}/${repo}/tree/${branch}`;
 
 // The lines that end a pull request description and say what it delivers.
 // The command writes them, so the links are the same every time.
@@ -1632,6 +1634,13 @@ const commands = {
   'merge-change': mergeChangeArgs,
   'list-changes': listChangesArgs,
   'publish-release': publishReleaseArgs,
+  // GitHub links its own issues to their branches and pull requests.
+  'link-change': (args) => {
+    const f = flags(args, ['id', 'url', 'kind', 'title']);
+    if (!f || !f.id || !f.url || !['branch', 'pr'].includes(f.kind) || !f.title) return null;
+    const t = target();
+    return t.ok ? { ok: true, provider: PROVIDER, linked: false } : t;
+  },
   'find-changes': (args) => {
     const f = flags(args, ['for']);
     return f && TRACKER_KEY.test(f.for || '') ? findChanges({ ref: f.for }) : null;

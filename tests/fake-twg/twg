@@ -175,6 +175,14 @@ if (argv[0] === 'jira' && argv[1] === 'workitem') {
     save();
     out({ apiVersion: 'v2', command: 'jira.workitem.property.set', data: { success: true } });
   }
+  if (argv[2] === 'link' && ['branch', 'pr'].includes(argv[3])) {
+    const i = find(opt('--id'));
+    if (!i) notFound('Issue does not exist or you do not have permission to see it.');
+    i.links = (i.links || []).filter((l) => l.target !== opt('--target'));
+    i.links.push({ kind: argv[3], target: opt('--target'), title: opt('--title') });
+    save();
+    out({ apiVersion: 'v2', command: `jira.workitem.link.${argv[3]}`, data: { success: true } });
+  }
   if (verb === 'property get') {
     const i = find(opt('--issue-id'));
     if (!i) notFound('Issue does not exist or you do not have permission to see it.');

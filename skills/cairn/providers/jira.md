@@ -79,6 +79,7 @@ italic text around a link.
 | `list-items --kind <kind>` | `twg jira workitem query` on the kind's type | Open items only |
 | `save-item --kind <kind> --file - [--parent <key> \| --id <key>]` | `twg jira workitem create` or `update`, with `--description-format markdown` | Sets the parent on create |
 | `order-children --parent <key> --ids <key,key>` | nothing | See Order |
+| `link-change --id <key> --url <url> --kind <branch\|pr> --title <title>` | `twg jira workitem link branch` or `link pr` | A remote link, keyed by the URL, so linking again changes nothing |
 | `comment --on <key> --file - [--key <k>]` | `twg jira workitem comment create`, `property get` and `set` | See Bodies and comments |
 
 `get-item` and `find-item` read at most 100 work items for one list. Images

@@ -559,6 +559,19 @@ function comment({ exec = run, cwd, id, file, key } = {}) {
   return { ok: true, provider: PROVIDER, comment: toComment(cid), created: true, changed: true, replaces: latest ? toComment(latest) : null };
 }
 
+// Show a branch or a pull request on the work item, as a remote link.
+// TWG keys the link by its URL, so linking again changes nothing.
+function linkChange({ exec = run, cwd, id, url, kind, title } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const a = access({ exec, cwd, action: 'link-child' });
+  if (!a.ok) return a;
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'link', kind, '--id', id, '--target', url, '--title', title]);
+  if (!r.ok) return twgFailed(r, t, `linking ${url} on ${id}`);
+  return { ok: true, provider: PROVIDER, linked: true };
+}
+
 const commands = {
   target: (args) => (args.length ? null : target()),
   auth: (args) => (args.length ? null : auth()),
@@ -592,6 +605,11 @@ const commands = {
     if (!ids.every((i) => KEY.test(i)) || new Set(ids).size !== ids.length) return null;
     return orderChildren({ parent: f.parent, ids });
   },
+  'link-change': (args) => {
+    const f = flags(args, ['id', 'url', 'kind', 'title']);
+    if (!f || !KEY.test(f.id || '') || !/^https:\/\//.test(f.url || '') || !['branch', 'pr'].includes(f.kind) || !f.title) return null;
+    return linkChange(f);
+  },
   'save-item': (args) => {
     const f = flags(args, ['kind', 'file', 'parent', 'id']);
     if (!f || !KINDS.includes(f.kind) || !f.file) return null;
@@ -604,4 +622,4 @@ if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment, linkChange };

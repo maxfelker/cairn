@@ -359,3 +359,12 @@ test('a query that passes the page limit fails instead of reading without end', 
   assert.equal(out.code, 'PROVIDER_ERROR');
   assert.match(out.message, /more than 2000 work items/);
 });
+
+test('link-change shows a branch or a pull request on the work item, once', () => {
+  const c = jiraClone({ state: PLAN });
+  const url = 'https://github.com/octo/repo/pull/31';
+  assert.deepEqual(c.run('link-change', '--id', 'KAN-2', '--url', url, '--kind', 'pr', '--title', 'Pull request #31').out, { ok: true, provider: 'jira', linked: true });
+  c.run('link-change', '--id', 'KAN-2', '--url', url, '--kind', 'pr', '--title', 'Pull request #31');
+  assert.deepEqual(commentsOn(c, 'KAN-2').links, [{ kind: 'pr', target: url, title: 'Pull request #31' }]);
+  assert.equal(c.run('link-change', '--id', 'KAN-99', '--url', url, '--kind', 'pr', '--title', 'x').out.code, 'TARGET_UNAVAILABLE');
+});

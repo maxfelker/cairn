@@ -809,11 +809,11 @@ test('push-change: pushes new commits, then reports nothing new', () => {
 
   const first = gh.run('push-change');
   assert.equal(first.status, 0, JSON.stringify(first.json));
-  assert.deepEqual(first.json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', pushed: true });
+  assert.deepEqual(first.json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', url: 'https://github.com/octo/repo/tree/feature-8/zoom-keys', pushed: true });
   assert.equal(gh.git('ls-remote', '--heads', 'origin', 'feature-8/zoom-keys').split(/\s/)[0], gh.git('rev-parse', 'HEAD').trim());
   assert.equal(gh.git('rev-parse', '--abbrev-ref', '@{upstream}').trim(), 'origin/feature-8/zoom-keys', 'the upstream is set');
 
-  assert.deepEqual(gh.run('push-change').json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', pushed: false });
+  assert.deepEqual(gh.run('push-change').json, { ok: true, provider: 'github', branch: 'feature-8/zoom-keys', url: 'https://github.com/octo/repo/tree/feature-8/zoom-keys', pushed: false });
 
   gh.commit('zoom.js', '// zoom, clamped\n', 'Clamp the zoom range');
   assert.equal(gh.run('push-change').json.pushed, true);
