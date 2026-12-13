@@ -113,6 +113,7 @@ The code stays on the code host, such as GitHub. For a Jira item:
 | `save-item --kind <kind> --file - [--parent <key> \| --id <key>]` | `twg jira workitem create` or `update`, with `--description-format markdown` | Sets the parent on create |
 | `order-children --parent <key> --ids <key,key>` | nothing | See Order |
 | `link-change --id <key> --url <url> --kind <branch\|pr> --title <title>` | `twg jira workitem link branch` or `link pr` | A remote link, keyed by the URL, so linking again changes nothing |
+| `record-release --tag <tag> --file <notes> --ids <keys> [--check]` | `twg jira space versions query`, `version create`, `workitem update --add-fix-versions`, `version update --released` | Reuses an unreleased version with the same name. An item fails when the project does not offer fix versions |
 | `close-items --ids <key,key>` | `twg jira workitem get`, `transitions query`, `transition` | Skips an item already done |
 | `comment --on <key> --file - [--key <k>]` | `twg jira workitem comment create`, `property get` and `set` | See Bodies and comments |
 
