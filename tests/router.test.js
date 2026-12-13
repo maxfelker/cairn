@@ -266,3 +266,19 @@ test('with Jira as the tracker, publish-release checks the fix version, publishe
   assert.deepEqual([down.ok, down.trackerRelease], [true, { recorded: false, message: 'Jira is down.' }]);
   fs.rmSync(notesFile);
 });
+
+test('get-image asks the tracker first, then the code host', () => {
+  const cwd = repo({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN' });
+  const asked = [];
+  const jira = { name: 'jira', roles: ['tracker'], commands: {
+    'get-image': ([, url]) => { asked.push(['jira', url]); return url.includes('/attachment/content/') ? { ok: true, path: '/tmp/a.png' } : { ok: false, code: 'NOT_THIS_PROVIDER' }; },
+  } };
+  const github = { name: 'github', roles: ['tracker', 'code'], commands: {
+    'get-image': ([, url]) => { asked.push(['github', url]); return { ok: true, path: '/tmp/b.png' }; },
+  } };
+  const load = (n) => (n === 'jira' ? jira : github);
+  const jiraUrl = 'https://api.atlassian.com/ex/jira/c/rest/api/3/attachment/content/1';
+  assert.equal(dispatch('get-image', ['--url', jiraUrl, '--out', '/tmp'], { cwd, load }).path, '/tmp/a.png');
+  assert.equal(dispatch('get-image', ['--url', 'https://github.com/user-attachments/assets/x', '--out', '/tmp'], { cwd, load }).path, '/tmp/b.png');
+  assert.deepEqual(asked.map((x) => x[0]), ['jira', 'jira', 'github']);
+});

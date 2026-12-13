@@ -71,6 +71,15 @@ it reads a GitHub issue. A new version of a keyed comment ends with a plain
 "Replaces an earlier version" link, not an italic one, because Jira splits
 italic text around a link.
 
+## Images
+
+Jira keeps an image pasted into a description or a comment as an attachment
+on the work item. `get-item` lists every image attachment in the item's
+`images`. A comment's `images` lists the attachments that the comment shows,
+matched by file name. The body shows each one as `![<file name>](attachment)`.
+`get-image` downloads an attachment with the developer's own login through
+TWG, into a folder outside the clone.
+
 ## Changes
 
 The code stays on the code host, such as GitHub. For a Jira item:
@@ -120,6 +129,7 @@ The code stays on the code host, such as GitHub. For a Jira item:
 | `order-children --parent <key> --ids <key,key>` | nothing | See Order |
 | `link-change --id <key> --url <url> --kind <branch\|pr> --title <title>` | `twg jira workitem link branch` or `link pr` | A remote link, keyed by the URL, so linking again changes nothing |
 | `record-release --tag <tag> --file <notes> --ids <keys> [--check]` | `twg jira space versions query`, `version create`, `workitem update --add-fix-versions`, `version update --released` | Reuses an unreleased version with the same name. An item fails when the project does not offer fix versions |
+| `get-image --url <url> --out <folder>` | `twg jira workitem attachment download` | Only a Jira attachment URL from `images`. Other URLs answer `NOT_THIS_PROVIDER`, and the router then asks the code host |
 | `close-items --ids <key,key>` | `twg jira workitem get`, `transitions query`, `transition` | Skips an item already done |
 | `comment --on <key> --file - [--key <k>]` | `twg jira workitem comment create`, `property get` and `set` | See Bodies and comments |
 

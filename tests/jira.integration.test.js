@@ -11,8 +11,8 @@
 // there. In Jira it creates an epic, a feature, and two tasks, each titled
 // with this run's id, links a change on the feature, moves the feature and
 // its tasks to done, posts the feature summary on the epic, records a
-// release as a fix version, and deletes the fix version and the work items
-// at the end.
+// release as a fix version, attaches an image and downloads it, and deletes
+// the fix version and the work items at the end.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -140,4 +140,19 @@ test('a developer can plan a Jira epic down to its tasks', { skip, timeout: 3000
     assert.deepEqual((item.fixVersions || []).map((v) => v.name), [tag]);
   }
   assert.equal(cairn('record-release', '--tag', tag, '--check').code, 'TAG_EXISTS');
+
+  // An image attached to an item is listed, and downloads with the same bytes.
+  const png = path.join(os.tmpdir(), `cairn-${run}.png`);
+  fs.writeFileSync(png, Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c4944415408d763f8cfc000000301010018dd8db00000000049454e44ae426082', 'hex'));
+  const up = spawnSync('twg', ['jira', 'workitem', 'attachment', 'upload', '--issue-id', feature.item.id, '--file', png, '-o', 'json', '--output-summary', 'none', '--site', site], { env: { ...process.env, TWG_AGENT_DEFAULTS: '1' }, encoding: 'utf8' });
+  assert.equal(up.status, 0, up.stdout || up.stderr);
+  const shown = cairn('get-item', '--id', feature.item.id).item.images;
+  assert.deepEqual(shown.map((i) => i.alt), [path.basename(png)]);
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-img-'));
+  const got = cairn('get-image', '--url', shown[0].url, '--out', out);
+  assert.equal(got.ok, true, JSON.stringify(got));
+  assert.deepEqual(fs.readFileSync(got.path), fs.readFileSync(png));
+  assert.equal(cairn('get-image', '--url', shown[0].url, '--out', 'inside').code, 'INSIDE_REPO');
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.rmSync(png, { force: true });
 });

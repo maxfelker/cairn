@@ -58,6 +58,8 @@ function roleOf(name, args) {
   if (inTracker !== inCode) return inTracker ? 'tracker' : 'code';
   const value = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
   if (name === 'comment') return KEY.test(value('--on') || '') ? 'tracker' : 'code';
+  // The router asks the tracker first, then the code host. See joined.
+  if (name === 'get-image') return 'code';
   if (name === 'access' && value('--for')) {
     const action = value('--for');
     return ROLES.code.actions.includes(action) && !ROLES.tracker.actions.includes(action) ? 'code' : 'tracker';
@@ -138,6 +140,12 @@ function joined(a, name, args) {
     args = [...args, '--closes', ids.join(',')];
   }
   if (name === 'publish-release' && args.includes('--approved') && !args.includes('--draft')) return publishBoth(a, args, value);
+  // An image is downloaded by the tool it is attached on, with that tool's
+  // login. The tracker answers NOT_THIS_PROVIDER for an image it does not hold.
+  if (name === 'get-image') {
+    const fromTracker = a.tracker.commands['get-image'](args);
+    if (!fromTracker || fromTracker.code !== 'NOT_THIS_PROVIDER') return fromTracker;
+  }
   const result = a[roleOf(name, args)].commands[name](args);
   // Show the pushed branch and the pull request on the item. A failed link
   // is reported, and never fails the change.

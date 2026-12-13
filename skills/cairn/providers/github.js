@@ -6,7 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { KINDS, SETUP_FILE, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, matchItems } = require('./lib.js');
+const { imageFolder, KINDS, SETUP_FILE, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, matchItems } = require('./lib.js');
 
 const PROVIDER = 'github';
 const HOST = 'github.com';
@@ -1527,16 +1527,6 @@ const say = (o) => process.stdout.write(JSON.stringify(o));
 })().catch((e) => say({ error: String((e.cause && e.cause.code) || e.name || e.message) }));
 `;
 
-// The real path of `dir`, or of its nearest folder that exists.
-function realish(dir) {
-  const rest = [];
-  let at = dir;
-  while (!fs.existsSync(at) && path.dirname(at) !== at) {
-    rest.unshift(path.basename(at));
-    at = path.dirname(at);
-  }
-  return path.join(fs.realpathSync(at), ...rest);
-}
 
 // Download one image attached on GitHub into a folder outside the
 // repository, so the agent can look at it. GitHub stays the image's source
@@ -1556,18 +1546,9 @@ function getImage({ exec = run, cwd, url, out } = {}) {
     return fail('NOT_THIS_PROVIDER', `${url} is not an image attached on GitHub.`, 'Pass an image URL from the images list that get-item or get-change returned.');
   }
 
-  const top = git({ exec, cwd }, ['rev-parse', '--show-toplevel']);
-  if (!top.ok) return gitFailed('find the top of the clone', top);
-  const repoDir = fs.realpathSync(top.stdout.trim());
-  const dir = realish(path.resolve(cwd || process.cwd(), out));
-  if (dir === repoDir || dir.startsWith(repoDir + path.sep)) {
-    return fail('INSIDE_REPO', `${out} is inside the repository, where a downloaded image could be committed.`, 'Pass a temporary folder outside the repository, such as the session scratchpad.');
-  }
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-  } catch (err) {
-    return fail('PROVIDER_ERROR', `Cannot create the folder ${dir}: ${err.code || err.message}.`, 'Pass a folder you can write to.');
-  }
+  const folder = imageFolder({ exec, cwd }, out);
+  if (!folder.ok) return folder;
+  const { dir } = folder;
 
   const name = path.basename(u.pathname).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+/, '') || 'image';
   let file = path.join(dir, name);

@@ -414,3 +414,38 @@ test('record-release reuses an unreleased version, and reports items that offer 
   assert.deepEqual(out.failed.map((f) => f.id), ['KAN-2']);
   assert.match(out.failed[0].message, /Turn on Releases in KAN's features/);
 });
+
+test('get-item lists the image attachments, and each comment lists the images it shows', () => {
+  const state = { ...PLAN, items: PLAN.items.map((i) => (i.key === 'KAN-2' ? {
+    ...i,
+    attachments: [
+      { id: '10003', filename: 'screen.png', mimeType: 'image/png' },
+      { id: '10004', filename: 'old.jpg', mimeType: 'image/jpeg' },
+      { id: '10005', filename: 'notes.pdf', mimeType: 'application/pdf' },
+    ],
+    comments: [{ id: '102', body: 'The button is cut off.\n\n![screen.png](attachment)', created: '2026-12-12T13:41:34.261-0800' }],
+  } : i)) };
+  const { out } = jiraClone({ state }).run('get-item', '--id', 'KAN-2');
+  const url = (id) => `https://api.atlassian.com/ex/jira/cloud-1/rest/api/3/attachment/content/${id}`;
+  assert.deepEqual(out.item.images, [{ url: url('10003'), alt: 'screen.png' }, { url: url('10004'), alt: 'old.jpg' }], 'images only, not the PDF');
+  assert.deepEqual(out.comments[0].images, [{ url: url('10003'), alt: 'screen.png' }]);
+  assert.equal(out.comments[0].body, 'The button is cut off.\n\n![screen.png](attachment)');
+});
+
+test('get-image downloads a Jira image outside the clone, and refuses others', () => {
+  const state = { ...PLAN, items: PLAN.items.map((i) => (i.key === 'KAN-2' ? { ...i, attachments: [
+    { id: '10003', filename: 'my screen.png', mimeType: 'image/png', bytes: 'the image' },
+    { id: '10005', filename: 'notes.pdf', mimeType: 'application/pdf' },
+  ] } : i)) };
+  const c = jiraClone({ state });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-img-'));
+  const url = (id) => `https://api.atlassian.com/ex/jira/cloud-1/rest/api/3/attachment/content/${id}`;
+  const got = c.run('get-image', '--url', url('10003'), '--out', out).out;
+  assert.deepEqual([got.ok, path.basename(got.path), got.type, got.bytes], [true, '10003-my-screen.png', 'image/png', 9]);
+  assert.equal(fs.readFileSync(got.path, 'utf8'), 'the image');
+  assert.deepEqual(fs.readdirSync(out), ['10003-my-screen.png'], 'no temporary file is left');
+
+  assert.equal(c.run('get-image', '--url', url('10005'), '--out', out).out.code, 'PROVIDER_ERROR');
+  assert.equal(c.run('get-image', '--url', 'https://github.com/user-attachments/assets/x', '--out', out).out.code, 'NOT_THIS_PROVIDER');
+  assert.equal(c.run('get-image', '--url', url('10003'), '--out', 'inside').out.code, 'INSIDE_REPO');
+});

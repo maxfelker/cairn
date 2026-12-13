@@ -6,7 +6,9 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { KINDS, run, fail, flags, cli, readSetup, readDraft, readBody, matchItems } = require('./lib.js');
+const { imageFolder, KINDS, run, fail, flags, cli, readSetup, readDraft, readBody, matchItems } = require('./lib.js');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const PROVIDER = 'jira';
 const ROLES = ['tracker'];
@@ -190,6 +192,16 @@ const KEY = /^([A-Z][A-Z0-9_]+)-(\d+)$/;
 // Jira stores descriptions and comments in its own document format (ADF).
 // This writes one back as Markdown, in the forms Cairn's drafts use, so a
 // saved draft reads back the same.
+// The file names of the images a document shows, from its media nodes.
+function mediaNames(node) {
+  if (!node) return [];
+  const here = node.type === 'media' && node.attrs && node.attrs.alt ? [node.attrs.alt] : [];
+  return [...here, ...(node.content || []).flatMap(mediaNames)];
+}
+
+// An attachment as an entry of an images list.
+const imageOf = (a) => ({ url: a.content, alt: a.filename });
+
 function adfToMarkdown(node) {
   if (!node) return '';
   const inline = (nodes = []) => nodes.map((n) => {
@@ -222,6 +234,10 @@ function adfToMarkdown(node) {
       case 'codeBlock': return `\`\`\`${(n.attrs && n.attrs.language) || ''}\n${kids.map((k) => k.text || '').join('')}\n\`\`\``;
       case 'blockquote': return kids.map(block).join('\n\n').split('\n').map((l) => `> ${l}`).join('\n');
       case 'rule': return '---';
+      // A pasted image: Jira keeps the file as an attachment, named by alt.
+      case 'media': return `![${(n.attrs && n.attrs.alt) || 'image'}](attachment)`;
+      case 'mediaSingle':
+      case 'mediaGroup': return kids.map(block).join('\n\n');
       default: return kids.length ? kids.map(block).join('\n\n') : inline([n]);
     }
   };
@@ -329,6 +345,11 @@ function getItem({ exec = run, cwd, id } = {}) {
 
   const i = got.issue;
   const body = adfToMarkdown(i.description);
+  const pictures = (i.attachment || []).filter((a) => /^image\//.test(a.mimeType || ''));
+  const shown = (doc) => {
+    const names = mediaNames(doc);
+    return pictures.filter((a) => names.includes(a.filename)).map(imageOf);
+  };
   const comments = (i.comments || (i.comment && i.comment.comments) || []).map((c) => {
     const mark = marks.marks[c.id];
     return {
@@ -339,15 +360,16 @@ function getItem({ exec = run, cwd, id } = {}) {
       // Jira writes local time with an offset, and the contract's times are UTC.
       at: c.created ? new Date(c.created).toISOString() : null,
       cairn: Boolean(mark),
-      images: [],
+      images: shown(c.body),
     };
   });
   const children = kids.issues.map((c) => ({ id: c.key, title: c.summary, kind: kindOf(c, kinds.specs), state: isDone(c) ? 'closed' : 'open' }));
   return {
     ok: true,
     provider: PROVIDER,
-    // shortcut: no images yet, because get-image cannot download Jira attachments; add both together.
-    item: { id: i.key, url: browse(t, i.key), title: i.summary, kind: kindOf(i, kinds.specs), state: isDone(i) ? 'closed' : 'open', body, images: [], parent: (i.parent && i.parent.key) || null },
+    // Every image attachment, because an image pasted in a comment is also
+    // an attachment of the item.
+    item: { id: i.key, url: browse(t, i.key), title: i.summary, kind: kindOf(i, kinds.specs), state: isDone(i) ? 'closed' : 'open', body, images: pictures.map(imageOf), parent: (i.parent && i.parent.key) || null },
     comments,
     children: inBodyOrder(children, body),
     changes: [],
@@ -653,6 +675,32 @@ function recordRelease({ exec = run, cwd, tag, file, ids = [], check = false } =
   return { ok: true, provider: PROVIDER, recorded: true, version: { id: String(version.id), name: tag, created: !found.version }, set, failed };
 }
 
+// A Jira attachment's content URL, as get-item lists it.
+const ATTACHMENT_URL = /\/rest\/api\/3\/attachment\/content\/(\d+)$/;
+
+// Download one image attached on Jira into a folder outside the clone,
+// with the developer's own login through TWG.
+function getImage({ exec = run, cwd, url, out } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const m = ATTACHMENT_URL.exec(url || '');
+  if (!m) return fail('NOT_THIS_PROVIDER', `${url} is not an image attached on Jira.`, 'Pass an image URL from the images list that get-item returned.');
+  const folder = imageFolder({ exec, cwd }, out);
+  if (!folder.ok) return folder;
+  const temp = path.join(folder.dir, `.attachment-${m[1]}`);
+  const r = twg({ exec, cwd }, t.site, ['jira', 'workitem', 'attachment', 'download', '--attachment-id', m[1], '--output-path', temp]);
+  if (!r.ok) return twgFailed(r, t, `downloading the Jira attachment ${m[1]}`);
+  const got = parse(r).data || {};
+  if (!/^image\//.test(got.contentType || '')) {
+    fs.rmSync(temp, { force: true });
+    return fail('PROVIDER_ERROR', `The attachment ${m[1]} is ${got.contentType || 'something'}, not an image.`, 'Pass an image URL from the images list that get-item returned.');
+  }
+  const name = `${m[1]}-${String(got.filename || 'image').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+/, '')}`;
+  const file = path.join(folder.dir, name);
+  fs.renameSync(temp, file);
+  return { ok: true, provider: PROVIDER, path: file, type: got.contentType, bytes: got.bytes };
+}
+
 const commands = {
   target: (args) => (args.length ? null : target()),
   auth: (args) => (args.length ? null : auth()),
@@ -691,6 +739,11 @@ const commands = {
     if (!f || !KEY.test(f.id || '') || !/^https:\/\//.test(f.url || '') || !['branch', 'pr'].includes(f.kind) || !f.title) return null;
     return linkChange(f);
   },
+  'get-image': (args) => {
+    const f = flags(args, ['url', 'out']);
+    if (!f || !f.url || !f.out) return null;
+    return getImage(f);
+  },
   'record-release': (args) => {
     const check = args.includes('--check');
     const f = flags(args.filter((a) => a !== '--check'), ['tag', 'file', 'ids']);
@@ -717,4 +770,4 @@ if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment, linkChange, closeItems, recordRelease };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment, linkChange, closeItems, recordRelease, getImage };
