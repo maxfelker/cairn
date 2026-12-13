@@ -153,3 +153,12 @@ test('setup refuses a code source that does not match the clone', () => {
   assert.match(r.out.fix, /github:octo\/repo/);
   assert.equal(fs.existsSync(path.join(cwd, '.cairn')), false);
 });
+
+test('with Jira as the tracker, get-item on a key adds the changes the code host finds', () => {
+  const cwd = repo({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN' });
+  const github = fake('github', ['tracker', 'code']);
+  const jira = { name: 'jira', roles: ['tracker'], commands: { 'get-item': () => ({ ok: true, item: { id: 'KAN-1', kind: 'feature' }, changes: [] }) } };
+  github.commands = { 'find-changes': (args) => ({ ok: true, changes: [{ id: '31', url: 'u', state: 'open', args }] }) };
+  const r = dispatch('get-item', ['--id', 'KAN-1'], { cwd, load: (n) => (n === 'jira' ? jira : github) });
+  assert.deepEqual(r.changes, [{ id: '31', url: 'u', state: 'open', args: ['--for', 'KAN-1'] }]);
+});

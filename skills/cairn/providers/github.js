@@ -944,6 +944,22 @@ function openChange({ exec, cwd }, repo, branch, title, body) {
   return { ok: true, change: { id: number, url }, created: true };
 }
 
+// The pull requests for an item in another tracker: those whose title
+// starts with its key, or whose branch names it, newest first.
+// shortcut: reads the 200 newest pull requests, page with gh api when a repository needs more.
+function findChanges({ exec = run, cwd, ref } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const r = exec('gh', ['pr', 'list', '--repo', t.target, '--state', 'all', '--limit', '200', '--json', 'number,url,state,title,headRefName'], { cwd });
+  if (r.missing) return fail('CLI_MISSING', 'The GitHub CLI (gh) is not installed.', 'Install it from https://cli.github.com, then run gh auth login.');
+  if (!r.ok) return providerError(`listing pull requests for ${ref}`, r);
+  const branch = (b) => b === ref || b.startsWith(`${ref}/`) || b.includes(`-${ref}/`);
+  const changes = JSON.parse(r.stdout)
+    .filter((p) => p.title.startsWith(`${ref}:`) || branch(p.headRefName || ''))
+    .map((p) => ({ id: String(p.number), url: p.url, state: p.state.toLowerCase() }));
+  return { ok: true, provider: PROVIDER, changes };
+}
+
 // Is this comment Cairn's? It is when a line is the plain or keyed marker.
 const MARKER_LINE = /^<!-- cairn(?: key=\S+)? -->$/;
 function isCairn(body) {
@@ -1616,6 +1632,10 @@ const commands = {
   'merge-change': mergeChangeArgs,
   'list-changes': listChangesArgs,
   'publish-release': publishReleaseArgs,
+  'find-changes': (args) => {
+    const f = flags(args, ['for']);
+    return f && TRACKER_KEY.test(f.for || '') ? findChanges({ ref: f.for }) : null;
+  },
 };
 
 if (require.main === module) {

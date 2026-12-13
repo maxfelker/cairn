@@ -90,7 +90,14 @@ function joined(a, name, args) {
     if (!item || !item.ok) return item;
     args = item.item.kind ? [...args, '--kind', item.item.kind] : args;
   }
-  return a[roleOf(name, args)].commands[name](args);
+  const result = a[roleOf(name, args)].commands[name](args);
+  // A tracker that is not the code host does not know an item's changes.
+  if (name === 'get-item' && result && result.ok && KEY.test(result.item.id)) {
+    const found = a.code.commands['find-changes'](['--for', result.item.id]);
+    if (!found.ok) return found;
+    return { ...result, changes: found.changes };
+  }
+  return result;
 }
 
 // Write .cairn with the code source and the tracker source, after checking

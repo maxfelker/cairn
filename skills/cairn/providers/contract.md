@@ -41,6 +41,7 @@ passes.
 | `reply --on <thread> --file <text\|->` | Answer one review thread as Cairn, in the thread. Never resolves it. Sending the same reply again posts nothing | `comment` (`id`, `url`), `change`, `created` |
 | `merge-change --id <change> --approved` | Merge a change the developer approved. Refuses to run without `--approved`, never bypasses the provider's rules, and keeps the branch. Merging a merged change again does nothing | `change` (`id`, `url`), `merged` (false when it was already merged), `method`, `commit` |
 | `list-changes [--merged-since <tag>]` | What would a release contain, and is `main` ready to tag? Reads only | `since` (`tag`, `commit`, `at`, `release`: the release's URL or null; null when there is no version tag yet), `tags` (`local` and `remote`, each `tag` and `commit` or null, and `match`), `main` (`local`, `remote`, `match`, and `checks` as in `get-change`), `changes` (merged into `main` after the tag, oldest first, each `id`, `url`, `title`, `labels`, `merged`, `closes`), `items` (the items those changes closed, each `id`, `url`, `title`, `kind`, `state`, `parent`), `drafts` (the draft releases, oldest first, each `tag`, `url`, `target`, `created`) |
+| `find-changes --for <ref>` | Which changes deliver an item from another tracker, such as the Jira key `KAN-12`? Reads only. A change counts when its title starts with `<ref>:`, or its branch names `-<ref>/` | `changes` (`id`, `url`, `state`: `merged`, `open`, or `closed`), newest first |
 | `publish-release --tag <tag> --target <commit> --file <notes\|-> --approved [--draft]` | Tag `main` and publish its release, with the developer's approval. With `--draft`, nothing is tagged until the draft is published. Publishing a tag that already has its release does nothing | `release` (`tag`, `url`, `draft`), `created`, and `checks` when it created one |
 
 Add a command here only when a feature first needs it. Then add it to every
@@ -68,7 +69,7 @@ commands and `comment`, which posts on a work item or on a change.
 | Role | Commands | Actions |
 |---|---|---|
 | `tracker` | `target`, `auth`, `access`, `check`, `comment`, `find-item`, `get-item`, `list-items`, `order-children`, `save-item` | `comment`, `create-item`, `label`, `link-child` |
-| `code` | `target`, `auth`, `access`, `check`, `comment`, `start-change`, `push-change`, `save-change`, `get-change`, `get-image`, `reply`, `merge-change`, `list-changes`, `publish-release` | `comment`, `push`, `propose-change`, `merge`, `release` |
+| `code` | `target`, `auth`, `access`, `check`, `comment`, `start-change`, `push-change`, `save-change`, `get-change`, `get-image`, `reply`, `merge-change`, `list-changes`, `publish-release`, `find-changes` | `comment`, `push`, `propose-change`, `merge`, `release` |
 
 Only a tracker maps the kinds.
 

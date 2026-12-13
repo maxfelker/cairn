@@ -1664,3 +1664,17 @@ test('save-change: a Jira key starts the title, once, and GitHub closes nothing 
   assert.equal(again.created, false);
   assert.equal(gh.state().pulls[0].title, 'KAN-12: A developer can set up Jira');
 });
+
+test('find-changes lists the pull requests whose title or branch names a Jira key', () => {
+  const gh = changeRepo({ pulls: [
+    { number: 30, state: 'MERGED', head: 'feature-KAN-12/jira-setup', base: 'main', title: 'Set up Jira' },
+    { number: 31, state: 'OPEN', head: 'other', base: 'main', title: 'KAN-12: Add the router' },
+    { number: 32, state: 'OPEN', head: 'feature-KAN-1/x', base: 'main', title: 'KAN-1: Not this one' },
+  ] });
+  const { json } = gh.run('find-changes', '--for', 'KAN-12');
+  assert.deepEqual(json.changes, [
+    { id: '31', url: 'https://github.com/octo/repo/pull/31', state: 'open' },
+    { id: '30', url: 'https://github.com/octo/repo/pull/30', state: 'merged' },
+  ]);
+  assert.equal(gh.run('find-changes', '--for', '12').status, 2);
+});

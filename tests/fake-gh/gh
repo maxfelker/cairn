@@ -361,6 +361,8 @@ if (group === 'pr') {
       labels: (p.labels || []).map((name) => ({ name })),
       mergedAt: p.mergedAt || null,
       closingIssuesReferences: closesOf(p).map((number) => ({ number })),
+      headRefName: p.head,
+      state: p.state,
     });
     // gh's search qualifier `merged:>TIME`, the only one Cairn uses.
     let after = null;
@@ -370,7 +372,7 @@ if (group === 'pr') {
       after = m[1];
     }
     const pulls = state.pulls
-      .filter((p) => p.state === want)
+      .filter((p) => want === 'ALL' || p.state === want)
       .filter((p) => opts.head === undefined || p.head === opts.head)
       .filter((p) => opts.base === undefined || (p.base || 'main') === opts.base)
       .filter((p) => !after || (p.mergedAt && p.mergedAt > after))
