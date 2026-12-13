@@ -7,6 +7,9 @@ const path = require('node:path');
 const {
   assertInstallState,
   assertRunnableSkill,
+  atLeast,
+  assertJiraRun,
+  jiraClone,
   assertCairnUnavailable,
   assertUnrelatedState,
   isolatedProfile,
@@ -197,4 +200,20 @@ test('Copilot lifecycle checks preserve unrelated plugins and marketplaces', () 
     marketplaces: [],
     plugins: after.plugins,
   }), /marketplace awesome-copilot disappeared/);
+});
+
+test('the installed skill runs the Jira workflow with a Jira .cairn', () => {
+  const profile = isolatedProfile('jira');
+  const clone = jiraClone('unit', profile.env);
+  try {
+    assert.doesNotThrow(() => assertJiraRun('unit', { path: path.join(ROOT, 'skills', 'cairn') }, clone));
+  } finally {
+    fs.rmSync(clone.root, { recursive: true, force: true });
+    fs.rmSync(profile.root, { recursive: true, force: true });
+  }
+});
+
+test('the Copilot lifecycle needs 1.0.117-0 or later, not one exact version', () => {
+  for (const v of ['1.0.117-0', '1.0.117-1', '1.0.117', '1.0.119', '1.1.0', '2.0.0']) assert.equal(atLeast(v), true, v);
+  for (const v of ['1.0.116', '1.0.117-', '0.9.200', 'unknown']) assert.equal(atLeast(v), false, v);
 });

@@ -99,10 +99,9 @@ your clone:
 {"code": "github:OWNER/REPO", "tracker": "jira:example.atlassian.net/KAN"}
 ```
 
-Jira support arrives in steps. This version sets up the clone and plans
-epics, features, and tasks as Jira work items, with Cairn's comments on
-them. "Work on KAN-12" makes a branch and a pull request that carry the
-key, and links both on the Jira item. When Cairn merges the pull request,
+Cairn plans epics, features, and tasks as Jira work items, with its
+comments on them. "Work on KAN-12" makes a branch and a pull request that
+carry the key, and links both on the Jira item. When Cairn merges the pull request,
 the Jira items it delivers move to Done, and a release also appears in
 Jira as a released fix version.
 
@@ -117,10 +116,10 @@ Verify a Claude Code installation in the host:
 /plugin list cairn
 ```
 
-Verify a Copilot installation:
+Verify a Copilot installation the same way, by listing the plugins:
 
 ```bash
-copilot skill list --json
+copilot plugin list
 ```
 
 ## How to use Cairn
@@ -160,19 +159,25 @@ authenticated, then retry the request:
 gh auth login
 ```
 
+To keep tickets in Jira from Copilot, sign in to your Atlassian site with
+TWG, and check the login. Cairn never asks for or stores an Atlassian token
+either:
+
+```bash
+twg setup
+twg doctor
+```
+
+Then, in a `copilot` session in your clone, ask Cairn to use Jira for the
+tickets. Cairn writes the `.cairn` file, as in step 3 of
+[Get started](#get-started). Add `.cairn` to your `.gitignore`. Cairn runs
+TWG from inside its own Node scripts, so approving `node` also covers the
+Jira commands. Uninstalling Cairn leaves `.cairn` in place, because the file
+belongs to you.
+
 The installed skill resolves its scripts from Copilot's discovered `cairn`
 skill path. It does not require a `CLAUDE_SKILL_DIR` environment variable.
 Quoted paths keep installed locations with spaces working.
-
-You can optionally verify a model-backed prompt with:
-
-```bash
-copilot -p "is Cairn set up?" --allow-tool 'shell(node:*)'
-```
-
-This consumes a premium request and requires access to the Copilot API. Use
-`copilot plugin list --json` and `copilot skill list --json` for deterministic
-installation and discovery checks instead.
 
 ## Manage the plugin
 
@@ -203,7 +208,7 @@ copilot plugin uninstall cairn@cairn
 copilot plugin marketplace remove cairn --force
 ```
 
-Copilot 1.0.117 removes a copied GitHub marketplace installation. A local
+Copilot 1.0.117 and later remove a copied GitHub marketplace installation. A local
 marketplace installation has source `live`, so uninstall disables the plugin
 and may leave its entry visible in `copilot plugin list --json`; it never
 deletes the external checkout. In either case, start a fresh discovery check:
