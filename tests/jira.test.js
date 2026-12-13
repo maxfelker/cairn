@@ -341,3 +341,21 @@ test('the router sends a comment on a Jira key to Jira', () => {
   const { out } = c.router('comment', '--on', 'KAN-2', '--file', draftFile('**Decision:** Cards only.'));
   assert.equal(out.provider, 'jira');
 });
+
+test('queries read every page of results', () => {
+  const many = Array.from({ length: 7 }, (_, n) => ({ key: `KAN-${n + 10}`, type: 'Feature', summary: `A shopper can do thing ${n}` }));
+  const c = jiraClone({ state: { ...PLAN, pageSize: 3, items: [...PLAN.items, ...many] } });
+  const { out } = c.run('list-items', '--kind', 'feature');
+  assert.equal(out.items.length, 8);
+  const pages = c.calls().filter((a) => a[2] === 'query');
+  assert.equal(pages.length, 3);
+  assert.ok(pages[2].includes('--after'));
+});
+
+test('a query that passes the page limit fails instead of reading without end', () => {
+  const many = Array.from({ length: 20 }, (_, n) => ({ key: `KAN-${n + 10}`, type: 'Feature', summary: `Thing ${n}` }));
+  const c = jiraClone({ state: { ...PLAN, pageSize: 1, items: [...PLAN.items, ...many] } });
+  const { out } = c.run('list-items', '--kind', 'feature');
+  assert.equal(out.code, 'PROVIDER_ERROR');
+  assert.match(out.message, /more than 2000 work items/);
+});

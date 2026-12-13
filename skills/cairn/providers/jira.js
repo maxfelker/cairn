@@ -254,12 +254,22 @@ function kindJql(t, spec) {
   return `project = ${t.project} AND issuetype = "${spec.type}"${label} AND statusCategory != Done ORDER BY created ASC`;
 }
 
-// Run a JQL query. Returns the issues, at most the first 100.
-// shortcut: reads one page of 100 items, page with --after when a project needs more.
+// Run a JQL query, and read every page of its results, up to MAX_PAGES.
+const PAGE = 100;
+const MAX_PAGES = Number(process.env.CAIRN_JIRA_MAX_PAGES || 20);
 function query(ctx, t, jql, what) {
-  const r = twg(ctx, t.site, ['jira', 'workitem', 'query', '--jql', jql, '--fields', 'summary,status,issuetype,labels,parent', '--limit', '100']);
-  if (!r.ok) return twgFailed(r, t, what);
-  return { ok: true, issues: (parse(r).data || {}).issues || [] };
+  const issues = [];
+  let after = null;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const r = twg(ctx, t.site, ['jira', 'workitem', 'query', '--jql', jql, '--fields', 'summary,status,issuetype,labels,parent', '--limit', String(PAGE), ...(after ? ['--after', after] : [])]);
+    if (!r.ok) return twgFailed(r, t, what);
+    const data = parse(r);
+    issues.push(...((data.data || {}).issues || []));
+    const info = data.pageInfo || {};
+    if (!info.hasNextPage || !info.nextCursor) return { ok: true, issues };
+    after = info.nextCursor;
+  }
+  return fail('PROVIDER_ERROR', `Jira returned more than ${MAX_PAGES * PAGE} work items while ${what}.`, `Narrow the request, or close work items in ${t.project} that are done.`);
 }
 
 // One work item, by key.
