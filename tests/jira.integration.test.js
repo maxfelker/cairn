@@ -10,8 +10,9 @@
 // reads the pull requests of the repository it runs in, and writes nothing
 // there. In Jira it creates an epic, a feature, and two tasks, each titled
 // with this run's id, links a change on the feature, moves the feature and
-// its tasks to done, posts the feature summary on the epic, and deletes the
-// work items at the end.
+// its tasks to done, posts the feature summary on the epic, records a
+// release as a fix version, and deletes the fix version and the work items
+// at the end.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -47,7 +48,11 @@ test('a developer can plan a Jira epic down to its tasks', { skip, timeout: 3000
     return f;
   };
   const created = [];
+  const versions = [];
   t.after(() => {
+    for (const id of versions) {
+      spawnSync('twg', ['jira', 'space', 'version', 'delete', '--id', id, '-o', 'json', '--output-summary', 'none', '--site', site], { env: { ...process.env, TWG_AGENT_DEFAULTS: '1' } });
+    }
     for (const key of created.reverse()) {
       spawnSync('twg', ['jira', 'workitem', 'delete', key, '-o', 'json', '--output-summary', 'none', '--site', site], { env: { ...process.env, TWG_AGENT_DEFAULTS: '1' } });
     }
@@ -115,4 +120,16 @@ test('a developer can plan a Jira epic down to its tasks', { skip, timeout: 3000
   assert.equal(posted2.created, true, JSON.stringify(posted2));
   const last = cairn('get-item', '--id', epic.item.id).comments.pop();
   assert.match(last.body, /\*\*PRs:\*\* \[#1\]\(https:\/\/github\.com\/octo\/repo\/pull\/1\)/);
+
+  // Record a release as a released fix version. A project without Releases
+  // turned on offers no fix versions, and then each item says so.
+  const tag = `v0.0.0-cairn-${run}`;
+  assert.equal(cairn('record-release', '--tag', tag, '--check').exists, false);
+  const rec = cairn('record-release', '--tag', tag, '--file', draft('The notes.'), '--ids', `${feature.item.id},${first.item.id}`);
+  assert.equal(rec.ok, true, JSON.stringify(rec));
+  versions.push(rec.version.id);
+  assert.equal(rec.version.created, true);
+  assert.equal(rec.set.length + rec.failed.length, 2);
+  for (const f of rec.failed) assert.match(f.message, /Turn on Releases/);
+  assert.equal(cairn('record-release', '--tag', tag, '--check').code, 'TAG_EXISTS');
 });

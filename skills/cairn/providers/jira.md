@@ -98,6 +98,12 @@ The code stays on the code host, such as GitHub. For a Jira item:
   the keys in the closing lines. Each item moves through the transition
   whose target status is in Jira's done category. An item with no such
   transition is reported in `notClosed`, and the merge stands.
+- **Releases:** `list-changes` reads the Jira items that the released pull
+  requests closed. An approved `publish-release` first checks that Jira has
+  not released a fix version with that tag. It then publishes the GitHub
+  release, and records a released fix version with the same name and notes
+  on the delivered items. A project offers fix versions only when Releases
+  is turned on in its features.
 
 ## Commands
 
