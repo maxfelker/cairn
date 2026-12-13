@@ -71,7 +71,7 @@ commands and `comment`, which posts on a work item or on a change.
 
 | Role | Commands | Actions |
 |---|---|---|
-| `tracker` | `target`, `auth`, `access`, `check`, `comment`, `find-item`, `get-item`, `list-items`, `order-children`, `save-item`, `link-change`, `close-items`, `record-release` | `comment`, `create-item`, `label`, `link-child`, `close-item`, `record-release` |
+| `tracker` | `target`, `auth`, `access`, `check`, `comment`, `find-item`, `get-item`, `list-items`, `order-children`, `save-item`, `link-change`, `close-items`, `record-release`, `get-image` | `comment`, `create-item`, `label`, `link-child`, `close-item`, `record-release` |
 | `code` | `target`, `auth`, `access`, `check`, `comment`, `start-change`, `push-change`, `save-change`, `get-change`, `get-image`, `reply`, `merge-change`, `list-changes`, `publish-release`, `find-changes` | `comment`, `push`, `propose-change`, `merge`, `release` |
 
 Only a tracker maps the kinds.

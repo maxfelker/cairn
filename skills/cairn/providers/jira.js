@@ -6,7 +6,9 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { KINDS, run, fail, flags, cli, readSetup, readDraft, readBody, matchItems } = require('./lib.js');
+const { imageFolder, KINDS, run, fail, flags, cli, readSetup, readDraft, readBody, matchItems } = require('./lib.js');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const PROVIDER = 'jira';
 const ROLES = ['tracker'];
@@ -673,6 +675,32 @@ function recordRelease({ exec = run, cwd, tag, file, ids = [], check = false } =
   return { ok: true, provider: PROVIDER, recorded: true, version: { id: String(version.id), name: tag, created: !found.version }, set, failed };
 }
 
+// A Jira attachment's content URL, as get-item lists it.
+const ATTACHMENT_URL = /\/rest\/api\/3\/attachment\/content\/(\d+)$/;
+
+// Download one image attached on Jira into a folder outside the clone,
+// with the developer's own login through TWG.
+function getImage({ exec = run, cwd, url, out } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const m = ATTACHMENT_URL.exec(url || '');
+  if (!m) return fail('NOT_THIS_PROVIDER', `${url} is not an image attached on Jira.`, 'Pass an image URL from the images list that get-item returned.');
+  const folder = imageFolder({ exec, cwd }, out);
+  if (!folder.ok) return folder;
+  const temp = path.join(folder.dir, `.attachment-${m[1]}`);
+  const r = twg({ exec, cwd }, t.site, ['jira', 'workitem', 'attachment', 'download', '--attachment-id', m[1], '--output-path', temp]);
+  if (!r.ok) return twgFailed(r, t, `downloading the Jira attachment ${m[1]}`);
+  const got = parse(r).data || {};
+  if (!/^image\//.test(got.contentType || '')) {
+    fs.rmSync(temp, { force: true });
+    return fail('PROVIDER_ERROR', `The attachment ${m[1]} is ${got.contentType || 'something'}, not an image.`, 'Pass an image URL from the images list that get-item returned.');
+  }
+  const name = `${m[1]}-${String(got.filename || 'image').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+/, '')}`;
+  const file = path.join(folder.dir, name);
+  fs.renameSync(temp, file);
+  return { ok: true, provider: PROVIDER, path: file, type: got.contentType, bytes: got.bytes };
+}
+
 const commands = {
   target: (args) => (args.length ? null : target()),
   auth: (args) => (args.length ? null : auth()),
@@ -711,6 +739,11 @@ const commands = {
     if (!f || !KEY.test(f.id || '') || !/^https:\/\//.test(f.url || '') || !['branch', 'pr'].includes(f.kind) || !f.title) return null;
     return linkChange(f);
   },
+  'get-image': (args) => {
+    const f = flags(args, ['url', 'out']);
+    if (!f || !f.url || !f.out) return null;
+    return getImage(f);
+  },
   'record-release': (args) => {
     const check = args.includes('--check');
     const f = flags(args.filter((a) => a !== '--check'), ['tag', 'file', 'ids']);
@@ -737,4 +770,4 @@ if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment, linkChange, closeItems, recordRelease };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment, linkChange, closeItems, recordRelease, getImage };

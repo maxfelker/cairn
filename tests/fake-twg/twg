@@ -221,6 +221,13 @@ if (argv[0] === 'jira' && argv[1] === 'workitem') {
     save();
     out({ apiVersion: 'v2', command: `jira.workitem.link.${argv[3]}`, data: { success: true } });
   }
+  if (verb === 'attachment download') {
+    const a = items().flatMap((i) => i.attachments || []).find((x) => x.id === opt('--attachment-id'));
+    if (!a) notFound('Attachment not found.');
+    const bytes = Buffer.from(a.bytes || 'PNG!');
+    fs.writeFileSync(opt('--output-path'), bytes);
+    out({ apiVersion: 'v2', command: 'jira.workitem.attachment.download', data: { path: opt('--output-path'), bytes: bytes.length, contentType: a.mimeType, filename: a.filename } });
+  }
   if (verb === 'transitions query') {
     const i = find(opt('--id'));
     if (!i) notFound('Issue does not exist or you do not have permission to see it.');

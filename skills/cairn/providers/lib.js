@@ -45,7 +45,7 @@ const KINDS = ['epic', 'feature', 'task', 'bug'];
 const SETUP = ['target', 'auth', 'access', 'check', 'comment'];
 const ROLES = {
   tracker: {
-    commands: [...SETUP, 'find-item', 'get-item', 'list-items', 'order-children', 'save-item', 'link-change', 'close-items', 'record-release'],
+    commands: [...SETUP, 'find-item', 'get-item', 'list-items', 'order-children', 'save-item', 'link-change', 'close-items', 'record-release', 'get-image'],
     actions: ['comment', 'create-item', 'label', 'link-child', 'close-item', 'record-release'],
   },
   code: {
@@ -230,6 +230,38 @@ function git({ exec = run, cwd }, args) {
   return exec('git', args, { cwd });
 }
 
+// A path with its existing part resolved through links, so a folder that
+// does not exist yet still compares with the clone's real path.
+function realish(dir) {
+  const path = require('node:path');
+  const rest = [];
+  let at = dir;
+  while (!fs.existsSync(at) && path.dirname(at) !== at) {
+    rest.unshift(path.basename(at));
+    at = path.dirname(at);
+  }
+  return path.join(fs.realpathSync(at), ...rest);
+}
+
+// The folder to download an image into, made if needed. It must be outside
+// the clone, where a downloaded image could be committed.
+function imageFolder(ctx, out) {
+  const path = require('node:path');
+  const top = git(ctx, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) return fail('PROVIDER_ERROR', `git could not find the top of the clone: ${gitMessage(top)}`, 'Check the message above, then try again.');
+  const repoDir = fs.realpathSync(top.stdout.trim());
+  const dir = realish(path.resolve(ctx.cwd || process.cwd(), out));
+  if (dir === repoDir || dir.startsWith(repoDir + path.sep)) {
+    return fail('INSIDE_REPO', `${out} is inside the repository, where a downloaded image could be committed.`, 'Pass a temporary folder outside the repository, such as the session scratchpad.');
+  }
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+  } catch (err) {
+    return fail('PROVIDER_ERROR', `Cannot create the folder ${dir}: ${err.code || err.message}.`, 'Pass a folder you can write to.');
+  }
+  return { ok: true, dir };
+}
+
 function currentBranch(ctx) {
   return git(ctx, ['branch', '--show-current']).stdout.trim();
 }
@@ -261,4 +293,4 @@ function cli(commands, argv, { stdout = process.stdout, stderr = process.stderr 
   return result.ok ? 0 : 1;
 }
 
-module.exports = { CODES, ACTIONS, COMMANDS, KINDS, ROLES, SETUP_FILE, readSetup, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, words, matchItems };
+module.exports = { imageFolder, CODES, ACTIONS, COMMANDS, KINDS, ROLES, SETUP_FILE, readSetup, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, words, matchItems };
