@@ -8,7 +8,25 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
-const EXPECTED_VERSION = '1.0.117-0';
+// The oldest Copilot CLI the lifecycle is known to work with. Later
+// versions run too.
+const MIN_VERSION = '1.0.117-0';
+
+// Whether `version`, such as 1.0.119 or 1.0.117-0, is MIN_VERSION or later.
+// A prerelease comes before its release, as semver says.
+function atLeast(version, min = MIN_VERSION) {
+  const parse = (v) => {
+    const m = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(v);
+    return m && { nums: m.slice(1, 4).map(Number), pre: m[4] };
+  };
+  const a = parse(version);
+  const b = parse(min);
+  if (!a) return false;
+  for (let i = 0; i < 3; i += 1) if (a.nums[i] !== b.nums[i]) return a.nums[i] > b.nums[i];
+  if (!a.pre) return true;
+  if (!b.pre) return false;
+  return a.pre.localeCompare(b.pre, 'en', { numeric: true }) >= 0;
+}
 const COPILOT = process.env.COPILOT_BIN || 'copilot';
 
 function runResult(args, env) {
@@ -341,10 +359,11 @@ function verifyLifecycle(label, source, expectedSource, { initiallyEnabled = tru
 
 function main() {
   const version = run('version check', ['--version'], process.env);
+  const found = (/GitHub Copilot CLI (\S+?)\.?(?:\s|$)/.exec(version) || [])[1];
   requireValue(
-    version.includes(`GitHub Copilot CLI ${EXPECTED_VERSION}.`),
+    Boolean(found) && atLeast(found),
     'version check',
-    `expected Copilot CLI ${EXPECTED_VERSION}, received: ${version}`,
+    `expected Copilot CLI ${MIN_VERSION} or later, received: ${version}`,
   );
 
   verifyLifecycle('GitHub marketplace', 'maxfelker/cairn', 'installed');
@@ -362,7 +381,8 @@ if (require.main === module) {
 }
 
 module.exports = {
-  EXPECTED_VERSION,
+  MIN_VERSION,
+  atLeast,
   assertInstallState,
   assertRunnableSkill,
   assertJiraRun,

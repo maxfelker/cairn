@@ -7,6 +7,7 @@ const path = require('node:path');
 const {
   assertInstallState,
   assertRunnableSkill,
+  atLeast,
   assertJiraRun,
   jiraClone,
   assertCairnUnavailable,
@@ -210,4 +211,9 @@ test('the installed skill runs the Jira workflow with a Jira .cairn', () => {
     fs.rmSync(clone.root, { recursive: true, force: true });
     fs.rmSync(profile.root, { recursive: true, force: true });
   }
+});
+
+test('the Copilot lifecycle needs 1.0.117-0 or later, not one exact version', () => {
+  for (const v of ['1.0.117-0', '1.0.117-1', '1.0.117', '1.0.119', '1.1.0', '2.0.0']) assert.equal(atLeast(v), true, v);
+  for (const v of ['1.0.116', '1.0.117-', '0.9.200', 'unknown']) assert.equal(atLeast(v), false, v);
 });

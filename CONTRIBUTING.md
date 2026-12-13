@@ -78,7 +78,8 @@ GitHub repository marketplace and the current local checkout:
 node tests/copilot-lifecycle.js
 ```
 
-The runner is pinned to Copilot CLI 1.0.117 and makes no model-backed call.
+The runner needs Copilot CLI 1.0.117 or later, and makes no model-backed call.
+CI installs 1.0.117, the oldest version it supports.
 Its JSON assertions allow unrelated built-in plugins and skills. A failed
 stage names marketplace registration, plugin installation, or skill
 discovery so contributors can diagnose the lifecycle boundary.
@@ -127,7 +128,7 @@ removal order, repeated uninstall behavior, fresh skill non-discovery, and
 preservation of unrelated state:
 
 ```bash
-COPILOT_BIN=/path/to/copilot-1.0.117-0 node tests/copilot-lifecycle.js
+COPILOT_BIN=/path/to/copilot node tests/copilot-lifecycle.js
 ```
 
 The live uninstall check must leave the checkout files in place. The plugin
