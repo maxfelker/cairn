@@ -70,13 +70,27 @@ function dispatch(name, args, opts = {}) {
   if (!a.ok) return a;
   const role = roleOf(name, args);
   if (a.tracker === a.code) return a.code.commands[name](args);
-  if (role !== 'both') return a[role].commands[name](args);
+  if (role !== 'both') return joined(a, name, args);
   const tracker = a.tracker.commands[name](args);
   if (tracker === null) return null;
   const codeHost = a.code.commands[name](args);
   if (codeHost === null) return null;
   const failed = [tracker, codeHost].find((r) => !r.ok);
   return failed ? { ...failed, tracker, codeHost } : { ok: true, tracker, codeHost };
+}
+
+// A command of one role, with what the other role adds when the tracker
+// and the code host differ.
+function joined(a, name, args) {
+  const value = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
+  const unit = value('--for');
+  // The code host names a branch by the item's kind, which only the tracker knows.
+  if (name === 'start-change' && KEY.test(unit || '') && value('--kind') === undefined) {
+    const item = a.tracker.commands['get-item'](['--id', unit]);
+    if (!item || !item.ok) return item;
+    args = item.item.kind ? [...args, '--kind', item.item.kind] : args;
+  }
+  return a[roleOf(name, args)].commands[name](args);
 }
 
 // Write .cairn with the code source and the tracker source, after checking

@@ -1627,3 +1627,40 @@ test('publish-release: missing access, empty notes, and wrong usage release noth
   assert.equal(gh.run('publish-release', '--tag', 'v0.1.0', '--target', head, '--approved').status, 2);
   assert.equal(releaseCalls(gh, 'create').length, 0);
 });
+
+// --- An item in another tracker, such as the Jira key KAN-12 ---
+
+test('start-change: a Jira key gets a plain branch that names its kind and key, and is found again', () => {
+  const gh = changeRepo();
+  const { status, json } = gh.run('start-change', '--for', 'KAN-12', '--kind', 'feature', '--name', 'jira-setup');
+  assert.equal(status, 0, JSON.stringify(json));
+  assert.deepEqual(json, { ok: true, provider: 'github', branch: 'feature-KAN-12/jira-setup', created: true, linked: false });
+  assert.equal(gh.state().calls.some((c) => c[0] === 'issue'), false, 'no gh issue call for a Jira key');
+
+  gh.commit('a.txt', 'a\n', 'Add a');
+  gh.run('push-change');
+  gh.git('checkout', '-q', 'main');
+  gh.git('branch', '-D', 'feature-KAN-12/jira-setup');
+  // A later run, with no short name, finds the branch on the remote.
+  assert.deepEqual(gh.run('start-change', '--for', 'KAN-12').json, { ok: true, provider: 'github', branch: 'feature-KAN-12/jira-setup', created: false, linked: false });
+  // KAN-1 is another item, even though KAN-12 starts with it.
+  gh.git('checkout', '-q', 'main');
+  assert.equal(gh.run('start-change', '--for', 'KAN-1').json.code, 'NAME_NEEDED');
+});
+
+test('save-change: a Jira key starts the title, once, and GitHub closes nothing for it', () => {
+  const gh = changeRepo();
+  gh.run('start-change', '--for', 'KAN-12', '--kind', 'feature', '--name', 'jira-setup');
+  gh.commit('a.txt', 'a\n', 'Add a\n\nFor KAN-14.');
+  gh.run('push-change');
+  const draft = gh.draft('pr.md', '# A developer can set up Jira\n\nThe body.\n');
+  const { status, json } = gh.run('save-change', '--for', 'KAN-12', '--file', draft);
+  assert.equal(status, 0, JSON.stringify(json));
+  assert.deepEqual([json.created, json.closes], [true, []]);
+  const pull = gh.state().pulls[0];
+  assert.equal(pull.title, 'KAN-12: A developer can set up Jira');
+  assert.equal(pull.body, 'The body.\n');
+  const again = gh.run('save-change', '--for', 'KAN-12', '--file', gh.draft('pr2.md', '# KAN-12: A developer can set up Jira\n\nThe body.\n')).json;
+  assert.equal(again.created, false);
+  assert.equal(gh.state().pulls[0].title, 'KAN-12: A developer can set up Jira');
+});

@@ -31,7 +31,7 @@ function runIn(dir, file, args) {
 // A stand-in adapter that records the command it ran.
 function fake(name, roles) {
   const commands = new Proxy({}, {
-    get: (_, cmd) => (args) => ({ ok: true, adapter: name, cmd, args }),
+    get: (_, cmd) => (args) => ({ ok: true, adapter: name, cmd, args, ...(cmd === 'get-item' ? { item: { kind: 'feature' }, changes: [] } : {}) }),
     has: () => true,
   });
   return { name, roles, commands };
@@ -87,7 +87,9 @@ test('with two sources, each command goes to the adapter of its role', () => {
   const mods = { github: fake('github', ['tracker', 'code']), jira: fake('jira', ['tracker']) };
   const opts = { cwd, load: (n) => mods[n] };
   assert.equal(dispatch('get-item', ['--id', 'KAN-1'], opts).adapter, 'jira');
-  assert.equal(dispatch('start-change', ['--for', 'KAN-1'], opts).adapter, 'github');
+  const started = dispatch('start-change', ['--for', 'KAN-1'], opts);
+  assert.equal(started.adapter, 'github');
+  assert.deepEqual(started.args, ['--for', 'KAN-1', '--kind', 'feature'], 'the tracker gives the kind for the branch name');
   assert.equal(dispatch('comment', ['--on', 'KAN-1', '--file', '-'], opts).adapter, 'jira');
   assert.equal(dispatch('comment', ['--on', '31', '--file', '-'], opts).adapter, 'github');
   const both = dispatch('check', [], opts);
