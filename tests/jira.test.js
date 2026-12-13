@@ -16,6 +16,23 @@ const ROUTER = path.join(SKILL, 'cairn.js');
 const FAKE_TWG_DIR = path.join(__dirname, 'fake-twg');
 const REAL_GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
 const SITE = 'octo.atlassian.net';
+const { kindSpecs } = require(JIRA);
+
+// The work item types of a team-managed project, as KAN has them, and of a
+// company-managed project.
+const TEAM_TYPES = [
+  { name: 'Epic', hierarchyLevel: 1, subtask: false },
+  { name: 'Subtask', hierarchyLevel: -1, subtask: true },
+  { name: 'Feature', hierarchyLevel: 0, subtask: false },
+  { name: 'Task', hierarchyLevel: 0, subtask: false },
+];
+const COMPANY_TYPES = [
+  { name: 'Epic', hierarchyLevel: 1, subtask: false },
+  { name: 'Story', hierarchyLevel: 0, subtask: false },
+  { name: 'Task', hierarchyLevel: 0, subtask: false },
+  { name: 'Sub-task', hierarchyLevel: -1, subtask: true },
+  { name: 'Bug', hierarchyLevel: 0, subtask: false },
+];
 
 // A clone whose .cairn names `tracker`, a PATH with git and (unless `twg` is
 // false) the mock twg, and a state file for the mock.
@@ -34,12 +51,13 @@ function jiraClone({ tracker = `jira:${SITE}/KAN`, state = {}, twg = true } = {}
   const env = { HOME: root, PATH: [...(twg ? [FAKE_TWG_DIR] : []), bin, path.dirname(process.execPath)].join(path.delimiter), FAKE_TWG_STATE: stateFile };
   const runFile = (file, ...args) => {
     const r = spawnSync(process.execPath, [file, ...args], { cwd, env, encoding: 'utf8' });
-    return { status: r.status, out: JSON.parse(r.stdout), stderr: r.stderr };
+    return { status: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
   };
   return {
     run: (...args) => runFile(JIRA, ...args),
     router: (...args) => runFile(ROUTER, ...args),
     calls: () => JSON.parse(fs.readFileSync(stateFile, 'utf8')).calls,
+    stateFile,
   };
 }
 
@@ -104,11 +122,6 @@ test('check reports target, auth, and access, and stops at the first failure', (
   assert.equal(out.access.code, 'NOT_LOGGED_IN');
 });
 
-test('work item commands say that Jira does not support them yet', () => {
-  const { out } = jiraClone().run('get-item', '--id', 'KAN-1');
-  assert.equal(out.code, 'PROVIDER_ERROR');
-  assert.match(out.message, /cannot run get-item on Jira yet/);
-});
 
 test('the router runs the setup checks on Jira as the tracker', () => {
   const { out } = jiraClone().router('check');
@@ -116,4 +129,215 @@ test('the router runs the setup checks on Jira as the tracker', () => {
   assert.equal(out.tracker.ok, true);
   assert.equal(out.codeHost.target.target, 'octo/repo');
   assert.equal(jiraClone().router('access', '--for', 'create-item').out.provider, 'jira');
+});
+
+test('kindSpecs maps the kinds of a team-managed project, with a bug as a labeled Task', () => {
+  assert.deepEqual(kindSpecs(TEAM_TYPES), {
+    epic: { via: 'type', type: 'Epic' },
+    feature: { via: 'type', type: 'Feature' },
+    task: { via: 'type', type: 'Subtask' },
+    bug: { via: 'label', type: 'Task', label: 'bug' },
+  });
+});
+
+test('kindSpecs maps the kinds of a company-managed project, with Story as the feature', () => {
+  assert.deepEqual(kindSpecs(COMPANY_TYPES), {
+    epic: { via: 'type', type: 'Epic' },
+    feature: { via: 'type', type: 'Story' },
+    task: { via: 'type', type: 'Sub-task' },
+    bug: { via: 'type', type: 'Bug' },
+  });
+});
+
+test('kindSpecs leaves out a kind the project has no type for', () => {
+  assert.deepEqual(kindSpecs([{ name: 'Task', hierarchyLevel: 0, subtask: false }]), { bug: { via: 'label', type: 'Task', label: 'bug' } });
+});
+
+// --- Work items ---
+
+const ADF_SAMPLE = require('./fake-twg/adf-sample.json');
+
+test('adfToMarkdown writes Jira\'s real document format back as the Markdown that was saved', () => {
+  const { adfToMarkdown } = require(JIRA);
+  assert.equal(adfToMarkdown(ADF_SAMPLE.description), '## What success looks like\n\nA developer can test the **spike** with `inline code`.\n\n- bullet one\n- bullet two\n\n## Acceptance Criteria\n\n1. First criterion\n2. Second criterion');
+  assert.match(adfToMarkdown(ADF_SAMPLE.comment), /^## Build order\n\n1\. KAN-1\n2\. KAN-2$/m);
+  assert.equal(adfToMarkdown(null), '');
+});
+
+// A planned epic, a feature, and two tasks listed out of creation order.
+const PLAN = {
+  types: TEAM_TYPES,
+  items: [
+    { key: 'KAN-1', type: 'Epic', summary: 'Shoppers can pay at the till', description: '## Acceptance Criteria\n\n1. KAN-2' },
+    { key: 'KAN-2', type: 'Feature', summary: 'A shopper can pay by card', parent: 'KAN-1', description: '## Acceptance Criteria\n\n1. KAN-4\n2. KAN-3',
+      comments: [{ id: '100', body: 'A teammate asks a question.' }, { id: '101', body: '**Decision:** Cards only.' }],
+      properties: { 'cairn.comments': { 101: { key: null, hash: 'h' } } } },
+    { key: 'KAN-3', type: 'Subtask', summary: 'Add the card reader', parent: 'KAN-2', done: true },
+    { key: 'KAN-4', type: 'Subtask', summary: 'Add the payment screen', parent: 'KAN-2' },
+    { key: 'KAN-5', type: 'Task', summary: 'Card reader beeps twice', labels: ['bug'] },
+  ],
+};
+
+test('get-item reads a work item, its Cairn comments, and its children in the planned order', () => {
+  const { out } = jiraClone({ state: PLAN }).run('get-item', '--id', 'KAN-2');
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.item, { id: 'KAN-2', url: `https://${SITE}/browse/KAN-2`, title: 'A shopper can pay by card', kind: 'feature', state: 'open', body: '## Acceptance Criteria\n\n1. KAN-4\n2. KAN-3', images: [], parent: 'KAN-1' });
+  assert.deepEqual(out.children, [
+    { id: 'KAN-4', title: 'Add the payment screen', kind: 'task', state: 'open' },
+    { id: 'KAN-3', title: 'Add the card reader', kind: 'task', state: 'closed' },
+  ]);
+  assert.deepEqual(out.comments.map((c) => [c.id, c.cairn, c.body]), [
+    ['100', false, 'A teammate asks a question.'],
+    ['101', true, '**Decision:** Cards only.\n\n<!-- cairn -->'],
+  ]);
+  assert.equal(out.comments[0].url, `https://${SITE}/browse/KAN-2?focusedCommentId=100`);
+  assert.deepEqual(out.changes, []);
+});
+
+test('get-item gives next.js the first open task of a feature, by the feature\'s list', () => {
+  const c = jiraClone({ state: PLAN });
+  const item = c.run('get-item', '--id', 'KAN-2').out;
+  const r = spawnSync(process.execPath, [path.join(SKILL, 'next.js'), '-'], { input: JSON.stringify(item), encoding: 'utf8' });
+  const step = JSON.parse(r.stdout);
+  assert.equal(step.step, 'work-on-child');
+  assert.equal(step.item.id, 'KAN-4');
+  assert.match(step.reason, /^KAN-4 "Add the payment screen"/);
+});
+
+test('get-item is TARGET_UNAVAILABLE for a missing key, and refuses a number', () => {
+  const c = jiraClone({ state: PLAN });
+  assert.equal(c.run('get-item', '--id', 'KAN-99').out.code, 'TARGET_UNAVAILABLE');
+  assert.equal(c.run('get-item', '--id', '12').status, 2);
+});
+
+test('list-items lists open items of a kind, and a bug by its label', () => {
+  const c = jiraClone({ state: PLAN });
+  assert.deepEqual(c.run('list-items', '--kind', 'task').out.items.map((i) => i.id), ['KAN-4']);
+  const bugs = c.run('list-items', '--kind', 'bug').out;
+  assert.equal(bugs.via, 'label');
+  assert.deepEqual(bugs.items, [{ id: 'KAN-5', url: `https://${SITE}/browse/KAN-5`, title: 'Card reader beeps twice' }]);
+});
+
+test('find-item finds a key, a browse link, and a description', () => {
+  const c = jiraClone({ state: PLAN });
+  const byKey = c.run('find-item', '--query', 'kan-2').out;
+  assert.equal(byKey.exact, true);
+  assert.equal(byKey.matches[0].id, 'KAN-2');
+  assert.equal(c.run('find-item', '--query', `https://${SITE}/browse/KAN-4`).out.matches[0].id, 'KAN-4');
+  const byText = c.run('find-item', '--query', 'the payment screen').out;
+  assert.deepEqual([byText.exact, byText.matches[0].id], [true, 'KAN-4']);
+});
+
+test('find-item refuses a link to another site, and a key in another project', () => {
+  const c = jiraClone({ state: PLAN });
+  assert.equal(c.run('find-item', '--query', 'https://other.atlassian.net/browse/KAN-2').out.code, 'NOT_THIS_PROVIDER');
+  assert.equal(c.run('find-item', '--query', 'ABC-2').out.code, 'NOT_THIS_PROVIDER');
+});
+
+// Write a draft into the clone's temp folder and return its path.
+function draftFile(text) {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-draft-')), 'draft.md');
+  fs.writeFileSync(f, text);
+  return f;
+}
+const writes = (c) => c.calls().filter((a) => a[1] === 'workitem' && ['create', 'update'].includes(a[2]));
+
+test('save-item creates a feature under its epic, and saving it again changes nothing', () => {
+  const c = jiraClone({ state: PLAN });
+  const draft = draftFile('# A shopper can get a receipt\n\n## What success looks like\n\nA **receipt** prints with `total`.\n\n1. KAN-9\n');
+  const first = c.run('save-item', '--kind', 'feature', '--parent', 'KAN-1', '--file', draft).out;
+  assert.deepEqual(first, { ok: true, provider: 'jira', kind: 'feature', via: 'type', created: true, changed: true, item: { id: 'KAN-6', url: `https://${SITE}/browse/KAN-6`, title: 'A shopper can get a receipt' }, parent: 'KAN-1', linked: true });
+  const create = writes(c)[0];
+  assert.deepEqual(create.slice(0, 13), ['jira', 'workitem', 'create', '--space', 'KAN', '--type', 'Feature', '--summary', 'A shopper can get a receipt', '--description', '## What success looks like\n\nA **receipt** prints with `total`.\n\n1. KAN-9', '--description-format', 'markdown']);
+  const again = c.run('save-item', '--kind', 'feature', '--parent', 'KAN-1', '--file', draft).out;
+  assert.deepEqual([again.created, again.changed, again.item.id, again.linked], [false, false, 'KAN-6', false]);
+  assert.equal(writes(c).length, 1);
+});
+
+test('save-item updates the body of the item with the same title, and renames with --id', () => {
+  const c = jiraClone({ state: PLAN });
+  const updated = c.run('save-item', '--kind', 'feature', '--parent', 'KAN-1', '--file', draftFile('# A shopper can pay by card\n\nNew body.\n')).out;
+  assert.deepEqual([updated.created, updated.changed, updated.item.id], [false, true, 'KAN-2']);
+  assert.deepEqual(writes(c)[0], ['jira', 'workitem', 'update', '--id', 'KAN-2', '--description', 'New body.', '--description-format', 'markdown', '-o', 'json', '--output-summary', 'none', '--site', SITE]);
+  const renamed = c.run('save-item', '--kind', 'feature', '--id', 'KAN-2', '--file', draftFile('# A shopper can pay by card or phone\n\nNew body.\n')).out;
+  assert.equal(renamed.item.title, 'A shopper can pay by card or phone');
+  assert.deepEqual(writes(c)[1].slice(3, 7), ['--id', 'KAN-2', '--summary', 'A shopper can pay by card or phone']);
+});
+
+test('save-item makes a task a subtask, and a bug a labeled Task when the project has no Bug type', () => {
+  const c = jiraClone({ state: PLAN });
+  const task = c.run('save-item', '--kind', 'task', '--parent', 'KAN-2', '--file', draftFile('# Add the refund button\n\nStep.\n')).out;
+  assert.equal(task.created, true);
+  assert.ok(writes(c)[0].includes('Subtask'));
+  const bug = c.run('save-item', '--kind', 'bug', '--file', draftFile('# Receipt prints twice\n\nIt prints twice.\n')).out;
+  assert.equal(bug.via, 'label');
+  assert.deepEqual(writes(c)[1].slice(5, 7), ['--type', 'Task']);
+  assert.ok(writes(c)[1].includes('--labels'));
+});
+
+test('save-item links an orphan with the same title under the parent', () => {
+  const state = { ...PLAN, items: [...PLAN.items, { key: 'KAN-6', type: 'Feature', summary: 'A shopper can get a receipt', description: 'Body.' }] };
+  const c = jiraClone({ state });
+  const r = c.run('save-item', '--kind', 'feature', '--parent', 'KAN-1', '--file', draftFile('# A shopper can get a receipt\n\nBody.\n')).out;
+  assert.deepEqual([r.created, r.linked, r.item.id], [false, true, 'KAN-6']);
+  assert.deepEqual(writes(c)[0].slice(3, 7), ['--id', 'KAN-6', '--parent', 'KAN-1']);
+});
+
+test('save-item refuses a missing parent, and --id on another kind', () => {
+  const c = jiraClone({ state: PLAN });
+  const draft = draftFile('# A title\n\nBody.\n');
+  assert.equal(c.run('save-item', '--kind', 'feature', '--parent', 'KAN-99', '--file', draft).out.code, 'TARGET_UNAVAILABLE');
+  assert.equal(c.run('save-item', '--kind', 'epic', '--id', 'KAN-2', '--file', draft).out.code, 'TARGET_UNAVAILABLE');
+  assert.equal(writes(c).length, 0);
+});
+
+test('order-children keeps the order in the list, and makes no Jira call', () => {
+  const c = jiraClone({ state: PLAN });
+  const { out } = c.run('order-children', '--parent', 'KAN-2', '--ids', 'KAN-4,KAN-3');
+  assert.deepEqual(out, { ok: true, provider: 'jira', parent: 'KAN-2', order: ['KAN-4', 'KAN-3'], moved: 0, via: 'list' });
+  assert.deepEqual(c.calls(), []);
+});
+
+const commentsOn = (c, key) => JSON.parse(fs.readFileSync(c.stateFile, 'utf8')).items.find((i) => i.key === key);
+
+test('comment posts the visible text, and keeps the marker and hidden lines in the property', () => {
+  const c = jiraClone({ state: PLAN });
+  const text = '**Decision:** Pay by card.\n\n## Build order\n\n1. KAN-2\n\n<!-- cairn covers=KAN-2:abc123 -->';
+  const r = c.run('comment', '--on', 'KAN-1', '--key', 'architecture', '--file', draftFile(text)).out;
+  assert.deepEqual(r, { ok: true, provider: 'jira', comment: { id: '10001', url: `https://${SITE}/browse/KAN-1?focusedCommentId=10001` }, created: true, changed: true, replaces: null });
+  const item = commentsOn(c, 'KAN-1');
+  assert.equal(item.comments[0].body, '**Decision:** Pay by card.\n\n## Build order\n\n1. KAN-2');
+  const mark = item.properties['cairn.comments']['10001'];
+  assert.deepEqual([mark.key, mark.hidden], ['architecture', ['<!-- cairn covers=KAN-2:abc123 -->']]);
+
+  // get-item gives the comment back as Cairn wrote it, so architecture.js reads it.
+  const read = c.run('get-item', '--id', 'KAN-1').out;
+  const st = require(path.join(SKILL, 'architecture.js')).status({ comments: read.comments, children: [] });
+  assert.equal(st.comment.body, '**Decision:** Pay by card.\n\n## Build order\n\n1. KAN-2\n\n<!-- cairn covers=KAN-2:abc123 -->\n\n<!-- cairn key=architecture -->');
+});
+
+test('comment with a key posts nothing for the same text, and links the last version for new text', () => {
+  const c = jiraClone({ state: PLAN });
+  const first = c.run('comment', '--on', 'KAN-1', '--key', 'readiness', '--file', draftFile('**Ready to merge.**')).out;
+  const same = c.run('comment', '--on', 'KAN-1', '--key', 'readiness', '--file', draftFile('**Ready to merge.**\n')).out;
+  assert.deepEqual([same.created, same.changed, same.comment.id], [false, false, first.comment.id]);
+  const next = c.run('comment', '--on', 'KAN-1', '--key', 'readiness', '--file', draftFile('**Not ready to merge:** 1 thing remains.')).out;
+  assert.deepEqual([next.created, next.replaces.id], [true, first.comment.id]);
+  const bodies = commentsOn(c, 'KAN-1').comments.map((x) => x.body);
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[1], `**Not ready to merge:** 1 thing remains.\n\nReplaces an [earlier version](https://${SITE}/browse/KAN-1?focusedCommentId=${first.comment.id}).`);
+});
+
+test('comment without a key always posts, and refuses a missing item', () => {
+  const c = jiraClone({ state: PLAN });
+  c.run('comment', '--on', 'KAN-2', '--file', draftFile('**Question:** Cards only?'));
+  c.run('comment', '--on', 'KAN-2', '--file', draftFile('**Question:** Cards only?'));
+  assert.equal(commentsOn(c, 'KAN-2').comments.length, 4);
+  assert.equal(c.run('comment', '--on', 'KAN-99', '--file', draftFile('Hi.')).out.code, 'TARGET_UNAVAILABLE');
+});
+
+test('the router sends a comment on a Jira key to Jira', () => {
+  const c = jiraClone({ state: PLAN });
+  const { out } = c.router('comment', '--on', 'KAN-2', '--file', draftFile('**Decision:** Cards only.'));
+  assert.equal(out.provider, 'jira');
 });

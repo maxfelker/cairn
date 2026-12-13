@@ -5,7 +5,8 @@
 
 'use strict';
 
-const { KINDS, run, fail, flags, cli, readSetup } = require('./lib.js');
+const crypto = require('node:crypto');
+const { KINDS, run, fail, flags, cli, readSetup, readDraft, readBody, matchItems } = require('./lib.js');
 
 const PROVIDER = 'jira';
 const ROLES = ['tracker'];
@@ -22,9 +23,44 @@ const ACTIONS = {
   'link-child': { doing: 'linking child work items' },
 };
 
-// The work item type for each kind in a team-managed project. A later
-// change reads the project's own types.
+// The usual work item type for each kind. The adapter reads the project's
+// own types, with kindSpecs, before it writes.
 const KIND_TYPES = { epic: 'Epic', feature: 'Feature', task: 'Subtask', bug: 'Bug' };
+
+// How each kind is recorded in a project, from its work item types
+// ({name, hierarchyLevel, subtask}). The epic is the level 1 type, and the
+// feature is the level 0 Feature, or Story. A task is a subtask of its
+// feature. A bug is the Bug type, or a Task with the `bug` label when the
+// project has no Bug type. A kind with no type is left out.
+function kindSpecs(types) {
+  const named = (level, ...names) => names
+    .map((n) => types.find((t) => t.hierarchyLevel === level && t.name.toLowerCase() === n))
+    .find(Boolean);
+  const specs = {};
+  const epic = types.find((t) => t.hierarchyLevel === 1);
+  const feature = named(0, 'feature', 'story');
+  const task = types.find((t) => t.hierarchyLevel === -1 || t.subtask);
+  const bug = named(0, 'bug');
+  const plain = named(0, 'task');
+  if (epic) specs.epic = { via: 'type', type: epic.name };
+  if (feature) specs.feature = { via: 'type', type: feature.name };
+  if (task) specs.task = { via: 'type', type: task.name };
+  if (bug) specs.bug = { via: 'type', type: bug.name };
+  else if (plain) specs.bug = { via: 'label', type: plain.name, label: 'bug' };
+  return specs;
+}
+
+// The project's work item types, mapped to kinds.
+function projectKinds(ctx, t) {
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'types', 'query', '--project', t.project]);
+  if (!r.ok) return twgFailed(r, t, `reading the work item types of ${t.project}`);
+  return { ok: true, specs: kindSpecs(parse(r).data || []) };
+}
+
+// A kind the project has no type for.
+function noKind(kind, t) {
+  return fail('TARGET_UNAVAILABLE', `The Jira project ${t.project} has no work item type for a ${kind}.`, `Ask a Jira admin of ${t.site} to add one to ${t.project}, or use another project.`);
+}
 
 // A tracker source: the Atlassian site, then the project key.
 const SOURCE = /^([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\/([A-Z][A-Z0-9_]+)$/i;
@@ -45,6 +81,23 @@ function twgMessage(r) {
   } catch { /* not JSON */ }
   const m = /message:\s*"?([^"\n]+)"?/.exec(text);
   return m ? m[1].trim() : (text.trim().split('\n')[0] || 'no details');
+}
+
+function parse(r) {
+  try {
+    return JSON.parse(r.stdout) || {};
+  } catch {
+    return {};
+  }
+}
+
+// A failed twg call in the contract's words.
+function twgFailed(r, t, what) {
+  if (r.missing) return fail('CLI_MISSING', 'The TWG CLI (twg) is not installed.', INSTALL_FIX);
+  const why = twgMessage(r);
+  if (/token|login|auth/i.test(why)) return fail('NOT_LOGGED_IN', `twg is not logged in to ${t.site}: ${why}`, loginFix(t.site));
+  if (/does not exist|not found|no project/i.test(why)) return fail('TARGET_UNAVAILABLE', `Jira could not find what Cairn asked for while ${what}: ${why}`, `Check the key, and that your login can see it in ${t.project}.`);
+  return fail('PROVIDER_ERROR', `Jira rejected ${what}: ${why}`, 'Check the message above, then try again.');
 }
 
 function loginFix(site) {
@@ -128,14 +181,372 @@ function check({ exec = run, cwd } = {}) {
   return { ...head, target: t, auth: a, access: acc };
 }
 
-// Work item commands come with later changes. Until then they say so,
-// after the setup checks, so a broken setup is still reported first.
-function notYet(name) {
-  return () => {
-    const t = target();
-    if (!t.ok) return t;
-    return fail('PROVIDER_ERROR', `Cairn cannot run ${name} on Jira yet.`, 'Keep GitHub issues as the tracker until a Cairn release adds Jira work items.');
+// --- Work items ---
+
+const KEY = /^([A-Z][A-Z0-9_]+)-(\d+)$/;
+
+// Jira stores descriptions and comments in its own document format (ADF).
+// This writes one back as Markdown, in the forms Cairn's drafts use, so a
+// saved draft reads back the same.
+function adfToMarkdown(node) {
+  if (!node) return '';
+  const inline = (nodes = []) => nodes.map((n) => {
+    if (n.type === 'hardBreak') return '\n';
+    if (n.type === 'mention') return (n.attrs && n.attrs.text) || '';
+    if (n.type === 'inlineCard') return (n.attrs && n.attrs.url) || '';
+    if (n.type === 'emoji') return (n.attrs && n.attrs.text) || '';
+    let text = n.text || '';
+    for (const m of n.marks || []) {
+      if (m.type === 'code') text = `\`${text}\``;
+      else if (m.type === 'strong') text = `**${text}**`;
+      else if (m.type === 'em') text = `_${text}_`;
+      else if (m.type === 'strike') text = `~~${text}~~`;
+      else if (m.type === 'link') text = `[${text}](${m.attrs.href})`;
+    }
+    return text;
+  }).join('');
+  const indent = (text, pad) => text.split('\n').map((l, i) => (i && l ? pad + l : l)).join('\n');
+  const block = (n) => {
+    const kids = n.content || [];
+    switch (n.type) {
+      case 'doc': return kids.map(block).filter((b) => b !== '').join('\n\n');
+      case 'paragraph': return inline(kids);
+      case 'heading': return `${'#'.repeat((n.attrs && n.attrs.level) || 1)} ${inline(kids)}`;
+      case 'bulletList': return kids.map((li) => `- ${indent(listItem(li), '  ')}`).join('\n');
+      case 'orderedList': {
+        const start = (n.attrs && n.attrs.order) || 1;
+        return kids.map((li, i) => { const p = `${start + i}. `; return p + indent(listItem(li), ' '.repeat(p.length)); }).join('\n');
+      }
+      case 'codeBlock': return `\`\`\`${(n.attrs && n.attrs.language) || ''}\n${kids.map((k) => k.text || '').join('')}\n\`\`\``;
+      case 'blockquote': return kids.map(block).join('\n\n').split('\n').map((l) => `> ${l}`).join('\n');
+      case 'rule': return '---';
+      default: return kids.length ? kids.map(block).join('\n\n') : inline([n]);
+    }
   };
+  const listItem = (li) => (li.content || []).map((k) => (k.type.endsWith('List') ? block(k) : block(k))).join('\n');
+  return block(node).trim();
+}
+
+// The same Markdown, whatever line endings and blank lines it came with.
+const sameText = (a, b) => normal(a) === normal(b);
+function normal(text) {
+  return String(text || '').replace(/\r\n/g, '\n').split('\n').map((l) => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+const browse = (t, key) => `https://${t.site}/browse/${key}`;
+const isDone = (fields) => ((fields.status && fields.status.statusCategory) || fields.statusCategory || {}).key === 'done';
+
+// The contract kind of a work item: its type, or the bug label on the
+// type a bug falls back to.
+function kindOf(issue, specs) {
+  const type = issue.issuetype && issue.issuetype.name;
+  const labels = issue.labels || [];
+  for (const kind of KINDS) {
+    const s = specs[kind];
+    if (s && s.type === type && (s.via === 'type' || labels.includes(s.label))) return kind;
+  }
+  return null;
+}
+
+// JQL for open items of a kind.
+function kindJql(t, spec) {
+  const label = spec.via === 'label' ? ` AND labels = "${spec.label}"` : '';
+  return `project = ${t.project} AND issuetype = "${spec.type}"${label} AND statusCategory != Done ORDER BY created ASC`;
+}
+
+// Run a JQL query. Returns the issues, at most the first 100.
+// shortcut: reads one page of 100 items, page with --after when a project needs more.
+function query(ctx, t, jql, what) {
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'query', '--jql', jql, '--fields', 'summary,status,issuetype,labels,parent', '--limit', '100']);
+  if (!r.ok) return twgFailed(r, t, what);
+  return { ok: true, issues: (parse(r).data || {}).issues || [] };
+}
+
+// One work item, by key.
+function getIssue(ctx, t, key, args = []) {
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'get', key, ...args]);
+  if (!r.ok) {
+    if (/does not exist|not have permission|not found/i.test(twgMessage(r))) {
+      return fail('TARGET_UNAVAILABLE', `${key} was not found in ${t.target}, or your login cannot see it.`, 'Check the work item key.');
+    }
+    return twgFailed(r, t, `reading ${key}`);
+  }
+  const data = parse(r).data;
+  return { ok: true, issue: Array.isArray(data) ? data[0] : data };
+}
+
+// Cairn's comment map, kept on the work item as a hidden property:
+// {"<comment id>": {key, hash, hidden}}. Empty when the item has none.
+const PROPERTY = 'cairn.comments';
+function readMarks(ctx, t, key) {
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'property', 'get', '--issue-id', key, '--property-key', PROPERTY]);
+  if (r.ok) return { ok: true, marks: (parse(r).data || {}).value || {} };
+  if (/does not exist/i.test(twgMessage(r))) return { ok: true, marks: {} };
+  return twgFailed(r, t, `reading Cairn's comments on ${key}`);
+}
+
+// A Cairn comment's body as Cairn wrote it: the hidden lines Jira cannot
+// keep, such as the marker and an architecture's covers line, come back
+// from the property, so architecture.js reads it as it reads GitHub's.
+function commentBody(markdown, mark) {
+  if (!mark) return markdown;
+  const marker = mark.key ? `<!-- cairn key=${mark.key} -->` : '<!-- cairn -->';
+  return [markdown, ...(mark.hidden || []), marker].join('\n\n');
+}
+
+// Children in the parent's planned order: the order the parent's body
+// lists their keys, as for a feature's tasks. The rest follow, oldest first.
+function inBodyOrder(children, body) {
+  const listed = [...String(body).matchAll(/\b([A-Z][A-Z0-9_]+-\d+)\b/g)].map((m) => m[1]);
+  const rank = (c) => { const i = listed.indexOf(c.id); return i < 0 ? listed.length : i; };
+  return children.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map((x) => x.c);
+}
+
+function getItem({ exec = run, cwd, id } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const got = getIssue(ctx, t, id, ['--full']);
+  if (!got.ok) return got;
+  const kinds = projectKinds(ctx, t);
+  if (!kinds.ok) return kinds;
+  const marks = readMarks(ctx, t, id);
+  if (!marks.ok) return marks;
+  const kids = query(ctx, t, `parent = ${id} ORDER BY created ASC`, `reading the children of ${id}`);
+  if (!kids.ok) return kids;
+
+  const i = got.issue;
+  const body = adfToMarkdown(i.description);
+  const comments = (i.comments || (i.comment && i.comment.comments) || []).map((c) => {
+    const mark = marks.marks[c.id];
+    return {
+      id: String(c.id),
+      author: c.author && c.author.displayName,
+      body: commentBody(adfToMarkdown(c.body), mark),
+      url: `${browse(t, i.key)}?focusedCommentId=${c.id}`,
+      at: c.created,
+      cairn: Boolean(mark),
+      images: [],
+    };
+  });
+  const children = kids.issues.map((c) => ({ id: c.key, title: c.summary, kind: kindOf(c, kinds.specs), state: isDone(c) ? 'closed' : 'open' }));
+  return {
+    ok: true,
+    provider: PROVIDER,
+    // shortcut: no images yet, because get-image cannot download Jira attachments; add both together.
+    item: { id: i.key, url: browse(t, i.key), title: i.summary, kind: kindOf(i, kinds.specs), state: isDone(i) ? 'closed' : 'open', body, images: [], parent: (i.parent && i.parent.key) || null },
+    comments,
+    children: inBodyOrder(children, body),
+    changes: [],
+  };
+}
+
+// Open items of one kind, oldest first.
+function listItems({ exec = run, cwd, kind } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const kinds = projectKinds(ctx, t);
+  if (!kinds.ok) return kinds;
+  const spec = kinds.specs[kind];
+  if (!spec) return noKind(kind, t);
+  const res = query(ctx, t, kindJql(t, spec), `listing ${kind} work items`);
+  if (!res.ok) return res;
+  return { ok: true, provider: PROVIDER, kind, via: spec.via, items: res.issues.map((i) => ({ id: i.key, url: browse(t, i.key), title: i.summary })) };
+}
+
+// Turn what the user said into a work item in this project: a key, a
+// browse link, or a description matched against open item titles.
+function findItem({ exec = run, cwd, query: text0 } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const text = text0.trim();
+  const done = (matches, exact) => ({ ok: true, provider: PROVIDER, query: text, matches, exact });
+  const kinds = projectKinds(ctx, t);
+  if (!kinds.ok) return kinds;
+  const toMatch = (i) => ({ id: i.key, title: i.summary, kind: kindOf(i, kinds.specs), state: isDone(i) ? 'closed' : 'open', url: browse(t, i.key) });
+
+  let key = KEY.test(text.toUpperCase()) ? text.toUpperCase() : null;
+  if (!key && /^https?:\/\//i.test(text)) {
+    let url;
+    try {
+      url = new URL(text);
+    } catch {
+      url = null;
+    }
+    const m = url && /^\/browse\/([A-Za-z][A-Za-z0-9_]+-\d+)\/?$/.exec(url.pathname);
+    if (!url || url.hostname.toLowerCase() !== t.site) {
+      return fail('NOT_THIS_PROVIDER', `${text} is not on ${t.site}, the Jira site this clone works on.`, `Give a work item in ${t.target}, or run Cairn from a clone set up for that site.`);
+    }
+    if (!m) return fail('TARGET_UNAVAILABLE', `${text} is not a link to a work item.`, `Link to a work item, such as ${browse(t, `${t.project}-1`)}.`);
+    key = m[1].toUpperCase();
+  }
+  if (key) {
+    if (KEY.exec(key)[1] !== t.project) {
+      return fail('NOT_THIS_PROVIDER', `${key} is not in ${t.project}, the Jira project this clone works on.`, `Give a work item in ${t.project}, or set up the clone for that project.`);
+    }
+    const got = getIssue(ctx, t, key);
+    if (!got.ok) return got;
+    return done([toMatch(got.issue)], true);
+  }
+  const open = query(ctx, t, `project = ${t.project} AND statusCategory != Done ORDER BY created ASC`, 'listing open work items');
+  if (!open.ok) return open;
+  const { matches, exact } = matchItems(text, open.issues.map(toMatch));
+  return done(matches, exact);
+}
+
+// Find the open item a draft updates: among the parent's children of
+// this kind, then an open item of this kind with the same title and no
+// parent, such as one left by a run that stopped before linking.
+function findExisting(ctx, t, spec, title, parent) {
+  const same = (i) => i.summary.trim() === title.trim() && i.issuetype.name === spec.type
+    && (spec.via === 'type' || (i.labels || []).includes(spec.label));
+  if (parent) {
+    const kids = query(ctx, t, `parent = ${parent} AND statusCategory != Done ORDER BY created ASC`, `reading the children of ${parent}`);
+    if (!kids.ok) return kids;
+    const child = kids.issues.find(same);
+    if (child) return { ok: true, key: child.key, linked: true };
+  }
+  const open = query(ctx, t, kindJql(t, spec), 'listing open work items');
+  if (!open.ok) return open;
+  const orphan = open.issues.find((i) => same(i) && (!parent || !i.parent));
+  return { ok: true, key: orphan ? orphan.key : null, linked: false };
+}
+
+// Create a work item, or update the open one of the same kind and title.
+// With `parent`, the item is a child of that item. With `id`, update that
+// open item, title included, which is how an item is renamed. A draft that
+// matches the item already changes nothing.
+function saveItem({ exec = run, cwd, kind, file, parent, id } = {}) {
+  const draft = readDraft(file);
+  if (!draft.ok) return draft;
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  for (const action of parent ? ['create-item', 'label', 'link-child'] : ['create-item', 'label']) {
+    const a = access({ exec, cwd, action });
+    if (!a.ok) return a;
+  }
+  const kinds = projectKinds(ctx, t);
+  if (!kinds.ok) return kinds;
+  const spec = kinds.specs[kind];
+  if (!spec) return noKind(kind, t);
+  if (parent) {
+    const p = getIssue(ctx, t, parent);
+    if (!p.ok) return p;
+  }
+
+  let found;
+  if (id) {
+    const got = getIssue(ctx, t, id);
+    if (!got.ok) return got;
+    if (isDone(got.issue) || kindOf(got.issue, kinds.specs) !== kind) {
+      return fail('TARGET_UNAVAILABLE', `${id} is not an open ${kind} in ${t.target}.`, `Check the key, or save without --id to create the ${kind}.`);
+    }
+    found = { ok: true, key: id, linked: Boolean(parent && got.issue.parent && got.issue.parent.key === parent) };
+  } else {
+    found = findExisting(ctx, t, spec, draft.title, parent);
+    if (!found.ok) return found;
+  }
+
+  const body = draft.body.trim();
+  let key = found.key;
+  let changed = true;
+  if (key) {
+    const now = getIssue(ctx, t, key);
+    if (!now.ok) return now;
+    const args = [];
+    if (id && now.issue.summary !== draft.title) args.push('--summary', draft.title);
+    if (!sameText(adfToMarkdown(now.issue.description), body)) args.push('--description', body, '--description-format', 'markdown');
+    if (parent && !found.linked) args.push('--parent', parent);
+    changed = args.length > 0;
+    if (changed) {
+      const r = twg(ctx, t.site, ['jira', 'workitem', 'update', '--id', key, ...args]);
+      if (!r.ok) return twgFailed(r, t, `updating ${key}`);
+    }
+  } else {
+    const args = ['jira', 'workitem', 'create', '--space', t.project, '--type', spec.type, '--summary', draft.title, '--description', body, '--description-format', 'markdown'];
+    if (spec.via === 'label') args.push('--labels', spec.label);
+    if (parent) args.push('--parent', parent);
+    const r = twg(ctx, t.site, args);
+    if (!r.ok) return twgFailed(r, t, `creating the ${kind}`);
+    key = (((parse(r).data || {}).issue) || {}).key;
+    if (!key) return fail('PROVIDER_ERROR', `Jira created the ${kind} but did not return its key.`, `Look for "${draft.title}" in ${t.project}, then save again.`);
+  }
+
+  const result = { ok: true, provider: PROVIDER, kind, via: spec.via, created: !found.key, changed, item: { id: key, url: browse(t, key), title: draft.title } };
+  if (parent) {
+    result.parent = parent;
+    result.linked = !found.linked;
+  }
+  return result;
+}
+
+// Jira has no order among the children of a work item that Cairn can set,
+// so the parent's numbered list is the order of record, and get-item reads
+// children in that order. This changes nothing in Jira.
+function orderChildren({ exec = run, cwd, parent, ids } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  return { ok: true, provider: PROVIDER, parent, order: ids, moved: 0, via: 'list' };
+}
+
+// Lines Jira cannot hide: Cairn's marker, and others such as an
+// architecture's covers line. They go in the property, not the comment.
+const HIDDEN = /^<!--\s*cairn\b.*-->$/;
+
+// The line a new version of a keyed comment adds, linking the one before.
+// Plain, not italic as on GitHub: Jira splits italic text around a link,
+// so it would not read back as the same Markdown.
+const replacesLine = (url) => `Replaces an [earlier version](${url}).`;
+
+function writeMarks(ctx, t, key, marks) {
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'property', 'set', '--issue-id', key, '--property-key', PROPERTY, '--value-json', JSON.stringify(marks)]);
+  return r.ok ? { ok: true } : twgFailed(r, t, `saving Cairn's comment list on ${key}`);
+}
+
+// Comment on a work item. Cairn never edits a posted comment. With a key,
+// a re-run with new text posts a new version that links to the latest
+// one, and identical text posts nothing. The issue property records which
+// comments are Cairn's, their keys, and their hidden lines.
+function comment({ exec = run, cwd, id, file, key } = {}) {
+  const body = readBody(file);
+  if (!body.ok) return body;
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const a = access({ exec, cwd, action: 'comment' });
+  if (!a.ok) return a;
+  const got = getIssue(ctx, t, id, ['--comments']);
+  if (!got.ok) return got;
+  const marks = readMarks(ctx, t, id);
+  if (!marks.ok) return marks;
+
+  const posted = new Set((got.issue.comments || (got.issue.comment && got.issue.comment.comments) || []).map((c) => String(c.id)));
+  const toComment = (cid) => ({ id: cid, url: `${browse(t, id)}?focusedCommentId=${cid}` });
+  const lines = body.text.split('\n');
+  const hidden = lines.filter((l) => HIDDEN.test(l.trim())).map((l) => l.trim());
+  const visible = lines.filter((l) => !HIDDEN.test(l.trim())).join('\n').trim();
+  const hash = crypto.createHash('sha256').update(body.text.trim()).digest('hex');
+
+  const latest = key
+    ? Object.keys(marks.marks).filter((cid) => marks.marks[cid].key === key && posted.has(cid)).sort((x, y) => Number(x) - Number(y)).pop()
+    : null;
+  if (latest && marks.marks[latest].hash === hash) {
+    return { ok: true, provider: PROVIDER, comment: toComment(latest), created: false, changed: false, replaces: null };
+  }
+  const text = latest ? `${visible}\n\n${replacesLine(toComment(latest).url)}` : visible;
+  const r = twg(ctx, t.site, ['jira', 'workitem', 'comment', 'create', '--issue-id', id, '--body', text, '--body-format', 'markdown']);
+  if (!r.ok) return twgFailed(r, t, `commenting on ${id}`);
+  const cid = String((parse(r).data || {}).id || '');
+  if (!cid) return fail('PROVIDER_ERROR', `Jira posted the comment on ${id} but did not return its id.`, `Check the comments on ${browse(t, id)}.`);
+
+  const saved = writeMarks(ctx, t, id, { ...marks.marks, [cid]: { key: key || null, hash, hidden } });
+  if (!saved.ok) {
+    return fail(saved.code, `The comment is posted on ${id}, but Cairn could not record it as its own: ${saved.message}`, saved.fix);
+  }
+  return { ok: true, provider: PROVIDER, comment: toComment(cid), created: true, changed: true, replaces: latest ? toComment(latest) : null };
 }
 
 const commands = {
@@ -146,16 +557,41 @@ const commands = {
     return f && access({ action: f.for });
   },
   check: (args) => (args.length ? null : check()),
-  comment: notYet('comment'),
-  'find-item': notYet('find-item'),
-  'get-item': notYet('get-item'),
-  'list-items': notYet('list-items'),
-  'order-children': notYet('order-children'),
-  'save-item': notYet('save-item'),
+  comment: (args) => {
+    const f = flags(args, ['on', 'file', 'key']);
+    if (!f || !KEY.test(f.on || '') || !f.file) return null;
+    if (f.key !== undefined && !/^[a-z0-9][a-z0-9._-]*$/i.test(f.key)) return null;
+    return comment({ id: f.on, file: f.file, key: f.key });
+  },
+  'find-item': (args) => {
+    const f = flags(args, ['query']);
+    return f && f.query && f.query.trim() ? findItem({ query: f.query }) : null;
+  },
+  'get-item': (args) => {
+    const f = flags(args, ['id']);
+    return f && KEY.test(f.id || '') ? getItem({ id: f.id }) : null;
+  },
+  'list-items': (args) => {
+    const f = flags(args, ['kind']);
+    return f && KINDS.includes(f.kind) ? listItems({ kind: f.kind }) : null;
+  },
+  'order-children': (args) => {
+    const f = flags(args, ['parent', 'ids']);
+    if (!f || !KEY.test(f.parent || '') || !f.ids) return null;
+    const ids = f.ids.split(',');
+    if (!ids.every((i) => KEY.test(i)) || new Set(ids).size !== ids.length) return null;
+    return orderChildren({ parent: f.parent, ids });
+  },
+  'save-item': (args) => {
+    const f = flags(args, ['kind', 'file', 'parent', 'id']);
+    if (!f || !KINDS.includes(f.kind) || !f.file) return null;
+    if ((f.parent && !KEY.test(f.parent)) || (f.id && !KEY.test(f.id))) return null;
+    return saveItem({ kind: f.kind, file: f.file, parent: f.parent, id: f.id });
+  },
 };
 
 if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment };
