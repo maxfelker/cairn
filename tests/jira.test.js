@@ -368,3 +368,9 @@ test('link-change shows a branch or a pull request on the work item, once', () =
   assert.deepEqual(commentsOn(c, 'KAN-2').links, [{ kind: 'pr', target: url, title: 'Pull request #31' }]);
   assert.equal(c.run('link-change', '--id', 'KAN-99', '--url', url, '--kind', 'pr', '--title', 'x').out.code, 'TARGET_UNAVAILABLE');
 });
+
+test('get-item writes comment times in UTC, as the contract does', () => {
+  const state = { ...PLAN, items: PLAN.items.map((i) => (i.key === 'KAN-2' ? { ...i, comments: [{ id: '100', body: 'Hi.', created: '2026-12-12T13:41:34.261-0800' }] } : i)) };
+  const { out } = jiraClone({ state }).run('get-item', '--id', 'KAN-2');
+  assert.equal(out.comments[0].at, '2026-12-12T21:41:34.261Z');
+});

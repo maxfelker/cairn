@@ -1678,3 +1678,11 @@ test('find-changes lists the pull requests whose title or branch names a Jira ke
   ]);
   assert.equal(gh.run('find-changes', '--for', '12').status, 2);
 });
+
+test('start-change: an untracked .cairn does not count as uncommitted work', () => {
+  const gh = changeRepo();
+  fs.writeFileSync(path.join(gh.cwd, '.cairn'), '{}');
+  assert.equal(gh.run('start-change', '--for', '8', '--name', 'zoom').json.ok, true);
+  gh.git('checkout', '-q', 'main');
+  assert.equal(gh.run('start-change', '--for', 'KAN-12', '--kind', 'feature', '--name', 'jira-setup').json.ok, true);
+});

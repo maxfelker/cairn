@@ -66,6 +66,29 @@ it reads a GitHub issue. A new version of a keyed comment ends with a plain
 "Replaces an earlier version" link, not an italic one, because Jira splits
 italic text around a link.
 
+## Changes
+
+The code stays on the code host, such as GitHub. For a Jira item:
+
+- **Branch:** `<kind>-<key>/<name>`, such as `feature-KAN-12/jira-setup`.
+  It is a plain branch, because GitHub links branches only to its own
+  issues. A later run finds it by its key.
+- **Commits** end with `For <task key>.`, such as `For KAN-14.`
+- **Pull request title** starts with the key once, as in
+  `KAN-12: A developer can set up Jira`.
+- **Links on the Jira item:** the router runs `link-change` after each push,
+  for the branch, and after `save-change`, for the pull request. TWG keys a
+  remote link by its URL, so a link is never made twice. A failed link is
+  reported in the result as `link`, and never fails the change.
+- **The item's changes:** `get-item` asks the code host with
+  `find-changes`, so `next.js` sees an open pull request and the feedback
+  on it.
+- **Times:** Jira writes local times with an offset. `get-item` writes them
+  in UTC, as the contract says, so `next.js` can compare a Jira comment
+  with the pull request.
+- Merging does not move the Jira item to Done yet. A later version adds
+  that.
+
 ## Commands
 
 | Command | What it runs | Notes |

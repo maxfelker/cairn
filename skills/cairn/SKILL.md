@@ -7,7 +7,7 @@ when_to_use: >
   Use when the user wants to plan an idea, turn it into an epic, break work into
   features or tasks, design or record an epic's architecture ("how should we
   build epic #1?"), work on, pick up, or continue an item by number, link, or
-  description ("work on #42", "pick up the next task", "work on the camera
+  description ("work on #42", "work on KAN-12", "pick up the next task", "work on the camera
   feature"), address issue or review feedback, check whether a pull request is
   ready or merge one ("is #31 ready?", "merge PR #31"), prepare or cut a
   release ("prepare a release", "package this as the next release"), and
@@ -850,10 +850,15 @@ notes, and publishes only after the developer says yes.
 ### Work on an item
 
 Use this when the user names something to work on, in any words ("work on
-#42", "pick up the next task on the camera feature", "continue the release
-feature"). Work from the provider's current state alone, never from memory
-of an earlier session or from local planning files. A brand-new session
-must reach the same step.
+#42", "work on KAN-12", "pick up the next task on the camera feature",
+"continue the release feature"). Work from the provider's current state
+alone, never from memory of an earlier session or from local planning
+files. A brand-new session must reach the same step.
+
+An item's id is the tracker's: a number such as `42` on GitHub, or a key
+such as `KAN-12` on Jira. Write it in the tracker's short form: `#42`, or
+`KAN-12` with no `#`. A change's id is always the code host's number, such
+as `#31`.
 
 1. **Find the item.** Pass the reference, link, or description to
    `find-item --query <text>`. Leave out the surrounding words ("work on",
@@ -940,7 +945,11 @@ These rules have no exceptions:
    `<kind>-<unit>/<short-name>`. For a partial change, add `--partial`, so
    that the unit stays open when the change merges. When the unit already
    has a branch, the command uses it and keeps its name. Tell the user the
-   branch.
+   branch. For a Jira item the branch names the key, such as
+   `feature-KAN-12/jira-setup`, and the pull request title starts with
+   `KAN-12: `. Each push and the pull request are linked on the Jira item.
+   When a result has `link.linked` false, tell the user its `message`: the
+   change is fine, but the Jira item does not show it.
    - `NAME_NEEDED`: run the command again with `--name`.
    - `DIRTY_TREE`: stop. Show the user their uncommitted changes, and ask
      what they want to do with them. Do not offer to stash or move them

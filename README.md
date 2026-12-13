@@ -101,8 +101,9 @@ your clone:
 
 Jira support arrives in steps. This version sets up the clone and plans
 epics, features, and tasks as Jira work items, with Cairn's comments on
-them. Branches and pull requests for Jira work items come in a later
-version.
+them. "Work on KAN-12" makes a branch and a pull request that carry the
+key, and links both on the Jira item. Moving Jira items to Done on merge
+comes in a later version.
 
 Add `.cairn` to your `.gitignore`. Cairn does not edit `.gitignore` for you.
 You can commit `.cairn` to share one setup, but we recommend against it.

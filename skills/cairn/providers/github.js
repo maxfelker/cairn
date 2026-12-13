@@ -6,7 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { KINDS, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, matchItems } = require('./lib.js');
+const { KINDS, SETUP_FILE, BASE, git, currentBranch, gitMessage, sleep, run, fail, gitRemote, readDraft, readBody, flags, cli, matchItems } = require('./lib.js');
 
 const PROVIDER = 'github';
 const HOST = 'github.com';
@@ -703,7 +703,7 @@ function startChange({ exec = run, cwd, id, name, partial = false, kind } = {}) 
   const current = currentBranch(ctx);
   if (branch && current === branch) return done(false);
 
-  if (git(ctx, ['status', '--porcelain']).stdout.trim()) {
+  if (dirty(ctx)) {
     return fail(
       'DIRTY_TREE',
       `The working tree has changes that are not committed, and the clone is on ${current || 'no branch'}, not on the branch for #${id}.`,
@@ -738,6 +738,13 @@ function startChange({ exec = run, cwd, id, name, partial = false, kind } = {}) 
   return done(true);
 }
 
+// Does the clone have changes that are not committed? Cairn's own .cairn
+// file does not count, so a developer who has not added it to .gitignore
+// yet can still start a change.
+function dirty(ctx) {
+  return git(ctx, ['status', '--porcelain']).stdout.split('\n').some((l) => l.trim() && l !== `?? ${SETUP_FILE}`);
+}
+
 // A work item key from another tracker, such as the Jira key KAN-12.
 // GitHub issues are numbers.
 const TRACKER_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
@@ -763,7 +770,7 @@ function startKeyedChange(ctx, t, { key, name, kind }) {
   const current = currentBranch(ctx);
   if (branch && current === branch) return done(false);
   if (!branch && !name) return nameNeeded(key);
-  if (git(ctx, ['status', '--porcelain']).stdout.trim()) {
+  if (dirty(ctx)) {
     return fail(
       'DIRTY_TREE',
       `The working tree has changes that are not committed, and the clone is on ${current || 'no branch'}, not on the branch for ${key}.`,

@@ -334,7 +334,8 @@ function getItem({ exec = run, cwd, id } = {}) {
       author: c.author && c.author.displayName,
       body: commentBody(adfToMarkdown(c.body), mark),
       url: `${browse(t, i.key)}?focusedCommentId=${c.id}`,
-      at: c.created,
+      // Jira writes local time with an offset, and the contract's times are UTC.
+      at: c.created ? new Date(c.created).toISOString() : null,
       cairn: Boolean(mark),
       images: [],
     };
