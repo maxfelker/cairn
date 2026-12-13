@@ -837,14 +837,31 @@ const branchUrl = (repo, branch) => `https://${HOST}/${repo}/tree/${branch}`;
 
 // The lines that end a pull request description and say what it delivers.
 // The command writes them, so the links are the same every time.
-const LINK_LINE = /^(?:Closes #\d+|Part of #\d+\.?)$/;
+// For an item in another tracker, GitHub reads no closing words, so the
+// lines name the keys, as in `Part of KAN-10.` and `Closes KAN-12, KAN-14.`,
+// and Cairn reads them back itself.
+const KEYS = '[A-Z][A-Z0-9_]+-\\d+(?:, [A-Z][A-Z0-9_]+-\\d+)*';
+const LINK_LINE = new RegExp(`^(?:Closes #\\d+|Part of #\\d+\\.?|Closes ${KEYS}\\.|Part of [A-Z][A-Z0-9_]+-\\d+\\.)$`);
+const KEY_CLOSES = new RegExp(`^Closes (${KEYS})\\.$`);
 
 function withLinks(body, id, partial, closes) {
   const lines = body.replace(/\s+$/, '').split('\n');
   while (lines.length && (lines[lines.length - 1].trim() === '' || LINK_LINE.test(lines[lines.length - 1].trim()))) lines.pop();
-  const closing = closes.map((n) => `Closes #${n}`).join('\n');
-  const links = partial ? [`Part of #${id}.`, closing].filter(Boolean).join('\n\n') : closing;
+  const keyed = TRACKER_KEY.test(id);
+  const closing = keyed ? (closes.length ? `Closes ${closes.join(', ')}.` : '') : closes.map((n) => `Closes #${n}`).join('\n');
+  const links = partial ? [keyed ? `Part of ${id}.` : `Part of #${id}.`, closing].filter(Boolean).join('\n\n') : closing;
   return `${lines.join('\n')}\n\n${links}\n`;
+}
+
+// The tracker keys a description's closing lines name.
+function keysClosed(body) {
+  return String(body || '').split('\n').map((l) => KEY_CLOSES.exec(l.trim())).filter(Boolean).flatMap((m) => m[1].split(', '));
+}
+
+// What a pull request closes on merge: GitHub's own closing references,
+// then the tracker keys in its closing lines.
+function closesOfPull(pr) {
+  return [...(pr.closingIssuesReferences || []).map((i) => String(i.number)), ...keysClosed(pr.body)];
 }
 
 // How long to wait between reads of a pull request's closing links, which
@@ -882,9 +899,16 @@ function saveChange({ exec = run, cwd, id, file, partial = false, closes = [] } 
   // issues for it, so there is nothing to check.
   if (TRACKER_KEY.test(id)) {
     const title = draft.title.startsWith(`${id}: `) ? draft.title : `${id}: ${draft.title}`;
-    const opened = openChange(ctx, repo, branch, title, `${draft.body.replace(/\s+$/, '')}\n`);
+    const wanted = closes.length || partial ? closes.map(String) : [String(id)];
+    const opened = openChange(ctx, repo, branch, title, withLinks(draft.body, id, partial, wanted));
     if (!opened.ok) return opened;
-    return { ok: true, provider: PROVIDER, change: opened.change, created: opened.created, closes: [] };
+    const view = exec('gh', ['pr', 'view', opened.change.id, '--repo', repo, '--json', 'body'], { cwd });
+    if (!view.ok) return providerError(`reading what pull request #${opened.change.id} closes`, view);
+    const got = keysClosed(JSON.parse(view.stdout).body);
+    if (got.length !== wanted.length || !wanted.every((k) => got.includes(k))) {
+      return { ...fail('CLOSES_MISMATCH', `Pull request #${opened.change.id} names ${got.join(', ') || 'nothing'} to close, not ${wanted.join(', ') || 'nothing'}.`, 'Save the change again. If the lines are still wrong, edit the closing lines at the end of the description on GitHub.'), change: opened.change, closes: got };
+    }
+    return { ok: true, provider: PROVIDER, change: opened.change, created: opened.created, closes: wanted };
   }
 
   const issue = api(ctx, [`repos/${repo}/issues/${id}`]);
@@ -1032,7 +1056,7 @@ function getChange({ exec = run, cwd, id } = {}) {
   const ctx = { exec, cwd };
   const notFound = fail('TARGET_UNAVAILABLE', `Pull request #${id} was not found in ${repo}, or your gh account cannot see it.`, 'Check the change number.');
 
-  const fields = 'number,url,state,createdAt,headRefName,closingIssuesReferences,statusCheckRollup,reviewDecision,mergeable,mergeStateStatus';
+  const fields = 'number,url,state,createdAt,headRefName,body,closingIssuesReferences,statusCheckRollup,reviewDecision,mergeable,mergeStateStatus';
   const view = exec('gh', ['pr', 'view', String(id), '--repo', repo, '--json', fields], { cwd });
   if (!view.ok) return ghFailed(view, `reading pull request #${id}`, notFound);
   const pr = JSON.parse(view.stdout);
@@ -1063,7 +1087,7 @@ function getChange({ exec = run, cwd, id } = {}) {
       state: lower(pr.state),
       branch: pr.headRefName,
       opened: pr.createdAt,
-      closes: pr.closingIssuesReferences.map((i) => String(i.number)),
+      closes: closesOfPull(pr),
     },
     checks: checksOf(pr.statusCheckRollup),
     review: { decision: lower(pr.reviewDecision), pending: p.pending.totalCount > 0 },
@@ -1252,7 +1276,7 @@ function listChanges({ exec = run, cwd, since } = {}) {
     from = { tag, commit, at: c.data.commit.committer.date, release: rel.ok ? rel.data.html_url : null };
   }
 
-  const args = ['pr', 'list', '--repo', repo, '--state', 'merged', '--base', BASE, '--limit', '1000', '--json', 'number,url,title,labels,mergedAt,closingIssuesReferences'];
+  const args = ['pr', 'list', '--repo', repo, '--state', 'merged', '--base', BASE, '--limit', '1000', '--json', 'number,url,title,labels,mergedAt,body,closingIssuesReferences'];
   if (from) args.push('--search', `merged:>${from.at}`);
   const listed = exec('gh', args, { cwd });
   if (!listed.ok) return ghFailed(listed, `listing the pull requests merged into ${BASE}`);
@@ -1265,12 +1289,13 @@ function listChanges({ exec = run, cwd, since } = {}) {
       title: p.title,
       labels: (p.labels || []).map((l) => l.name),
       merged: p.mergedAt,
-      closes: (p.closingIssuesReferences || []).map((i) => String(i.number)),
+      closes: closesOfPull(p),
     }));
 
   // The issues those changes closed, with their parents, so the notes can
   // group them by feature and epic.
-  const ids = [...new Set(changes.flatMap((c) => c.closes))].sort((a, b) => a - b);
+  // Only GitHub's own issues: items in another tracker are the tracker's to read.
+  const ids = [...new Set(changes.flatMap((c) => c.closes))].filter((id) => /^\d+$/.test(id)).sort((a, b) => a - b);
   const items = [];
   for (const id of ids) {
     const issue = api(ctx, [`repos/${repo}/issues/${id}`]);
@@ -1597,7 +1622,10 @@ function saveChangeArgs(args) {
   const partial = args.includes('--partial');
   const f = flags(args.filter((a) => a !== '--partial'), ['for', 'file', 'closes']);
   if (!f || !(/^\d+$/.test(f.for || '') || TRACKER_KEY.test(f.for || '')) || !f.file) return null;
-  if (f.closes !== undefined && (!partial || !/^\d+(,\d+)*$/.test(f.closes))) return null;
+  if (TRACKER_KEY.test(f.for)) {
+    // The router passes a Jira unit's closing keys, partial or not.
+    if (f.closes !== undefined && !f.closes.split(',').every((k) => TRACKER_KEY.test(k))) return null;
+  } else if (f.closes !== undefined && (!partial || !/^\d+(,\d+)*$/.test(f.closes))) return null;
   return saveChange({ id: f.for, file: f.file, partial, closes: f.closes ? f.closes.split(',') : [] });
 }
 

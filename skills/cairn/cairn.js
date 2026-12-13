@@ -93,6 +93,14 @@ function joined(a, name, args) {
     if (!item || !item.ok) return item;
     args = item.item.kind ? [...args, '--kind', item.item.kind] : args;
   }
+  // A full change for a Jira item closes the item and its open children,
+  // which only the tracker knows.
+  if (name === 'save-change' && KEY.test(unit || '') && !args.includes('--partial') && value('--closes') === undefined) {
+    const item = a.tracker.commands['get-item'](['--id', unit]);
+    if (!item || !item.ok) return item;
+    const ids = [unit, ...item.children.filter((c) => c.state !== 'closed').map((c) => c.id)];
+    args = [...args, '--closes', ids.join(',')];
+  }
   const result = a[roleOf(name, args)].commands[name](args);
   // Show the pushed branch and the pull request on the item. A failed link
   // is reported, and never fails the change.
