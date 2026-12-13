@@ -762,7 +762,10 @@ then reads as a running record of shipped capabilities.
    Write every reference in the provider's short form (see its reference
    file), never as a Markdown URL link: the provider expands short
    references into titled, status-aware links. The provider reference
-   also names the two summary lines.
+   also names the two summary lines. When the tracker is not the code
+   host, as with Jira and GitHub, the tracker's reference says how to
+   write the changes: Jira does not expand `#44`, so its reference asks
+   for a Markdown link to each pull request.
 4. **Reply** with the link to the comment.
 
 ### Prepare a release

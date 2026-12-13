@@ -9,8 +9,9 @@
 // It needs twg, logged in to that site, and gh, logged in to GitHub. It
 // reads the pull requests of the repository it runs in, and writes nothing
 // there. In Jira it creates an epic, a feature, and two tasks, each titled
-// with this run's id, links a change on the feature, and deletes the work
-// items at the end.
+// with this run's id, links a change on the feature, moves the feature and
+// its tasks to done, posts the feature summary on the epic, and deletes the
+// work items at the end.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -103,4 +104,15 @@ test('a developer can plan a Jira epic down to its tasks', { skip, timeout: 3000
   const data = JSON.parse(links.stdout).data;
   const remote = ((Array.isArray(data) ? data[0] : data).remoteLinks || []).filter((l) => l.object && l.object.url === url);
   assert.equal(remote.length, 1);
+
+  // Finish the feature: its items move to done, and the summary is on the epic.
+  const moved = cairn('close-items', '--ids', `${feature.item.id},${first.item.id},${second.item.id}`);
+  assert.deepEqual([...moved.closed].sort(), [feature.item.id, first.item.id, second.item.id].sort(), JSON.stringify(moved));
+  assert.deepEqual(cairn('close-items', '--ids', first.item.id).already, [first.item.id]);
+  assert.equal(cairn('get-item', '--id', feature.item.id).item.state, 'closed');
+  const summary = `**Feature completed: A tester can see a feature ${run}** ${feature.item.id}\n\nThe tester can see the feature.\n\n**Work items:** ${feature.item.id}, ${first.item.id}, ${second.item.id}\n**PRs:** [#1](https://github.com/octo/repo/pull/1)`;
+  const posted2 = cairn('comment', '--on', epic.item.id, '--key', `feature-complete-${feature.item.id}`, '--file', draft(summary));
+  assert.equal(posted2.created, true, JSON.stringify(posted2));
+  const last = cairn('get-item', '--id', epic.item.id).comments.pop();
+  assert.match(last.body, /\*\*PRs:\*\* \[#1\]\(https:\/\/github\.com\/octo\/repo\/pull\/1\)/);
 });

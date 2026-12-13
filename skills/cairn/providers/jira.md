@@ -47,7 +47,12 @@ not make, and Cairn reports Jira's message.
   children in the order the parent's body names them, and
   `order-children` changes nothing in Jira.
 - **Summary lines:** a feature-completed summary names its items line
-  **Work items:** and its changes line **PRs:**.
+  **Work items:** and its changes line **PRs:**. Jira does not expand a
+  pull request number such as `#44`, so write each pull request as a
+  Markdown link to the code host, such as
+  `[#44](https://github.com/OWNER/REPO/pull/44)`. For example:
+  `**Work items:** KAN-10, KAN-12, KAN-14` and
+  `**PRs:** [#44](https://github.com/OWNER/REPO/pull/44)`.
 
 ## Bodies and comments
 
