@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const EXPECTED_VERSION = '1.0.117-0';
@@ -127,6 +127,55 @@ function assertRunnableSkill(label, skill, env) {
   );
 }
 
+// A clone whose tracker is Jira, with the TWG and GitHub mocks first on
+// PATH. TWG runs inside the adapter's Node process, so the host's approval
+// for node covers it, and no separate approval is needed.
+function jiraClone(label, env) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), `cairn-copilot-jira-${label.replace(/\W+/g, '-')}-`));
+  const cwd = path.join(root, 'clone');
+  fs.mkdirSync(cwd);
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd });
+  execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:octo/repo.git'], { cwd });
+  const site = 'octo.atlassian.net';
+  fs.writeFileSync(path.join(cwd, '.cairn'), JSON.stringify({ code: 'github:octo/repo', tracker: `jira:${site}/KAN` }));
+  const twgState = path.join(root, 'twg.json');
+  fs.writeFileSync(twgState, JSON.stringify({
+    site,
+    user: 'octo@example.com',
+    loggedIn: true,
+    projects: ['KAN'],
+    types: [{ name: 'Epic', hierarchyLevel: 1 }, { name: 'Feature', hierarchyLevel: 0 }, { name: 'Subtask', hierarchyLevel: -1, subtask: true }],
+    items: [{ key: 'KAN-1', type: 'Feature', summary: 'A shopper can pay by card', description: 'Cards only.' }],
+  }));
+  const ghState = path.join(root, 'github.json');
+  fs.writeFileSync(ghState, JSON.stringify({ repo: 'octo/repo', login: 'octo', permission: 'WRITE', issuesEnabled: true, labels: [], issues: [], pulls: [] }));
+  return {
+    root,
+    cwd,
+    env: {
+      ...env,
+      PATH: [path.join(__dirname, 'fake-twg'), path.join(__dirname, 'fake-gh'), env.PATH].join(path.delimiter),
+      FAKE_TWG_STATE: twgState,
+      FAKE_GH_STATE: ghState,
+    },
+  };
+}
+
+function assertJiraRun(label, skill, clone) {
+  const router = path.join(skill.path, 'cairn.js');
+  const runIn = (stage, args) => {
+    const r = spawnSync(process.execPath, [router, ...args], { cwd: clone.cwd, env: clone.env, encoding: 'utf8', timeout: 30_000 });
+    requireValue(r.status === 0, stage, `exit ${r.status}: ${(r.stderr || r.stdout || 'no output').trim()}`);
+    return JSON.parse(r.stdout);
+  };
+  const check = runIn(`${label} Jira check`, ['check']);
+  requireValue(check.ok === true, `${label} Jira check`, JSON.stringify(check));
+  requireValue(check.tracker && check.tracker.provider === 'jira', `${label} Jira check`, 'the check did not report the Jira tracker');
+  const item = runIn(`${label} Jira get-item`, ['get-item', '--id', 'KAN-1']);
+  requireValue(item.ok === true && item.item.id === 'KAN-1', `${label} Jira get-item`, JSON.stringify(item));
+  requireValue(Array.isArray(item.changes), `${label} Jira get-item`, 'the code host did not add the item\'s changes');
+}
+
 function assertUnrelatedState(label, before, after) {
   for (const marketplace of before.marketplaces.filter((entry) => entry.name !== 'cairn')) {
     requireValue(
@@ -181,6 +230,8 @@ function verifyLifecycle(label, source, expectedSource, { initiallyEnabled = tru
     const skills = json(`${label} skill list`, ['skill', 'list', '--json'], profile.env);
     const skill = assertInstallState(label, { marketplaces, plugins, skills, expectedSource });
     assertRunnableSkill(label, skill, profile.env);
+    const jira = jiraClone(label, profile.env);
+    assertJiraRun(label, skill, jira);
     if (!initiallyEnabled) {
       run(`${label} plugin disable`, ['plugin', 'disable', 'cairn@cairn'], profile.env);
       const disabled = json(`${label} disabled skill list`, ['skill', 'list', '--json'], profile.env);
@@ -227,6 +278,9 @@ function verifyLifecycle(label, source, expectedSource, { initiallyEnabled = tru
       skills: skillsAfterUninstall,
       expectedSource,
     });
+    // .cairn belongs to the developer, so uninstall leaves it in place.
+    requireValue(fs.existsSync(path.join(jira.cwd, '.cairn')), `${label} uninstall`, 'uninstall removed the clone\'s .cairn');
+    fs.rmSync(jira.root, { recursive: true, force: true });
     assertUnrelatedState(label, {
       marketplaces,
       plugins,
@@ -311,6 +365,8 @@ module.exports = {
   EXPECTED_VERSION,
   assertInstallState,
   assertRunnableSkill,
+  assertJiraRun,
+  jiraClone,
   assertCairnUnavailable,
   assertUnrelatedState,
   isolatedProfile,
