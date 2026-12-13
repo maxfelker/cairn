@@ -101,6 +101,7 @@ const ACTIONS = {
   label: { level: 'TRIAGE', issues: true, doing: 'labeling issues' },
   'link-child': { level: 'TRIAGE', issues: true, doing: 'linking sub-issues' },
   'close-item': { level: 'TRIAGE', issues: true, doing: 'closing issues' },
+  'record-release': { level: 'WRITE', doing: 'recording a release' },
   push: { level: 'WRITE', doing: 'pushing a branch' },
   'propose-change': { level: 'WRITE', doing: 'opening a pull request' },
   merge: { level: 'WRITE', doing: 'merging a pull request' },
@@ -1676,6 +1677,13 @@ const commands = {
     if (!f || !f.id || !f.url || !['branch', 'pr'].includes(f.kind) || !f.title) return null;
     const t = target();
     return t.ok ? { ok: true, provider: PROVIDER, linked: false } : t;
+  },
+  // The GitHub release is the record, so there is nothing more to record.
+  'record-release': (args) => {
+    const f = flags(args.filter((a) => a !== '--check'), ['tag', 'file', 'ids']);
+    if (!f || !f.tag) return null;
+    const t = target();
+    return t.ok ? { ok: true, provider: PROVIDER, recorded: false } : t;
   },
   // GitHub closes its own issues when their pull request merges, so this
   // only reports what is closed.

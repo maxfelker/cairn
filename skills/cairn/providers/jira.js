@@ -22,6 +22,7 @@ const ACTIONS = {
   label: { doing: 'setting work item types and labels' },
   'link-child': { doing: 'linking child work items' },
   'close-item': { doing: 'moving work items to done' },
+  'record-release': { doing: 'recording fix versions' },
 };
 
 // The usual work item type for each kind. The adapter reads the project's
@@ -599,6 +600,59 @@ function closeItems({ exec = run, cwd, ids } = {}) {
   return out;
 }
 
+// The project's fix version with this name, released or not, or null.
+function findVersion(ctx, t, name) {
+  const r = twg(ctx, t.site, ['jira', 'space', 'versions', 'query', '--key', t.project, '--filter', 'released,unreleased', '--search-string', name, '--limit', '50']);
+  if (!r.ok) return { ok: false, result: twgFailed(r, t, `reading the fix versions of ${t.project}`) };
+  const found = (((parse(r).data || {}).versions) || []).find((v) => v.name === name);
+  return { ok: true, version: found || null };
+}
+
+// Record a release as a released fix version named after the tag: create
+// it with the notes, set it on each item, then mark it released. An
+// unreleased version with that name is reused, so an interrupted run can
+// finish. With `check`, only report whether the release can be recorded.
+function recordRelease({ exec = run, cwd, tag, file, ids = [], check = false } = {}) {
+  const t = target({ exec, cwd });
+  if (!t.ok) return t;
+  const ctx = { exec, cwd };
+  const found = findVersion(ctx, t, tag);
+  if (!found.ok) return found.result;
+  if (found.version && found.version.released) {
+    return fail('TAG_EXISTS', `The Jira project ${t.project} already has a released fix version ${tag}.`, `Choose another version, or look at the fix version ${tag} in ${t.project}'s releases.`);
+  }
+  if (check) return { ok: true, provider: PROVIDER, recorded: false, exists: Boolean(found.version) };
+
+  const notes = readBody(file);
+  if (!notes.ok) return notes;
+  const a = access({ exec, cwd, action: 'record-release' });
+  if (!a.ok) return a;
+  let version = found.version;
+  if (!version) {
+    const made = twg(ctx, t.site, ['jira', 'space', 'version', 'create', '--key', t.project, '--name', tag, '--description', notes.text]);
+    if (!made.ok) return twgFailed(made, t, `creating the fix version ${tag}`);
+    version = parse(made).data;
+  }
+  const set = [];
+  const failed = [];
+  for (const id of ids) {
+    const r = twg(ctx, t.site, ['jira', 'workitem', 'update', '--id', id, '--add-fix-versions', tag]);
+    if (r.ok) set.push(id);
+    else {
+      const why = twgMessage(r);
+      // A project without Releases turned on offers no fix versions.
+      const message = /not available/i.test(why) ? `${id} does not offer fix versions. Turn on Releases in ${t.project}'s features, then run the release again. ${why}` : why;
+      failed.push({ id, message });
+    }
+  }
+  // The developer's own date, as Jira shows release dates without a time.
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const rel = twg(ctx, t.site, ['jira', 'space', 'version', 'update', '--id', String(version.id), '--released', 'true', '--release-date', today]);
+  if (!rel.ok) return twgFailed(rel, t, `marking the fix version ${tag} as released`);
+  return { ok: true, provider: PROVIDER, recorded: true, version: { id: String(version.id), name: tag, created: !found.version }, set, failed };
+}
+
 const commands = {
   target: (args) => (args.length ? null : target()),
   auth: (args) => (args.length ? null : auth()),
@@ -637,6 +691,14 @@ const commands = {
     if (!f || !KEY.test(f.id || '') || !/^https:\/\//.test(f.url || '') || !['branch', 'pr'].includes(f.kind) || !f.title) return null;
     return linkChange(f);
   },
+  'record-release': (args) => {
+    const check = args.includes('--check');
+    const f = flags(args.filter((a) => a !== '--check'), ['tag', 'file', 'ids']);
+    if (!f || !f.tag || (!check && !f.file)) return null;
+    const ids = f.ids ? f.ids.split(',') : [];
+    if (!ids.every((i) => KEY.test(i))) return null;
+    return recordRelease({ tag: f.tag, file: f.file, ids, check });
+  },
   'close-items': (args) => {
     const f = flags(args, ['ids']);
     if (!f || !f.ids) return null;
@@ -655,4 +717,4 @@ if (require.main === module) {
   process.exitCode = cli(commands, process.argv.slice(2));
 }
 
-module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment, linkChange, closeItems };
+module.exports = { name: PROVIDER, roles: ROLES, commands, actions: ACTIONS, kinds: Object.fromEntries(KINDS.map((k) => [k, KIND_TYPES[k]])), target, auth, access, check, twgMessage, kindSpecs, adfToMarkdown, getItem, listItems, findItem, saveItem, orderChildren, comment, linkChange, closeItems, recordRelease };

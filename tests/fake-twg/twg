@@ -7,7 +7,10 @@
 //   { site, user, loggedIn: true|false, projects: [key], calls: [[...argv]],
 //     types: [{name, hierarchyLevel, subtask}],
 //     items: [{key, type, summary, description, parent, done, labels,
-//              comments: [{id, body, author, created}], properties: {}}] }
+//              comments: [{id, body, author, created}], properties: {},
+//              fixVersions: [name]}],
+//     versions: [{id, name, description, released, releaseDate}],
+//     noFixVersions: true when the project does not offer fix versions }
 // Descriptions and comment bodies are Markdown in the state, and come out
 // in Jira's document format (ADF), as Jira returns them.
 //
@@ -119,6 +122,31 @@ function matches(i, jql) {
   });
 }
 
+if (argv[0] === 'jira' && argv[1] === 'space' && ['versions', 'version'].includes(argv[2])) {
+  const versions = (state.versions = state.versions || []);
+  const verb = argv.slice(2, 4).join(' ');
+  if (verb === 'versions query') {
+    const want = (opt('--filter') || 'unreleased').split(',');
+    const hits = versions.filter((v) => want.includes(v.released ? 'released' : 'unreleased') && (!opt('--search-string') || v.name.includes(opt('--search-string'))));
+    out({ apiVersion: 'v2', command: 'jira.space.versions.query', data: { versions: hits, total: hits.length, isLast: true } });
+  }
+  if (verb === 'version create') {
+    if (versions.some((v) => v.name === opt('--name'))) out({ ok: false, error: { code: 'TWG_TOOL_EXECUTION_FAILED', message: 'Failed to create project version: name: A version with this name already exists in this project.', statusCode: 400 } }, 1);
+    const v = { id: String(10000 + versions.length), name: opt('--name'), description: opt('--description') || '', released: false, archived: false };
+    versions.push(v);
+    save();
+    out({ apiVersion: 'v2', command: 'jira.space.version.create', data: v });
+  }
+  if (verb === 'version update') {
+    const v = versions.find((x) => x.id === opt('--id'));
+    if (!v) notFound('Could not find version for id.');
+    if (opt('--released') !== undefined) v.released = opt('--released') === 'true';
+    if (opt('--release-date') !== undefined) v.releaseDate = opt('--release-date');
+    save();
+    out({ apiVersion: 'v2', command: 'jira.space.version.update', data: v });
+  }
+}
+
 if (argv[0] === 'jira' && argv[1] === 'workitem') {
   if (!loggedIn) {
     process.stdout.write('ok: false\nerror:\n  code: "TWG_AUTH_REQUIRED"\n  message: "No GraphQL token resolved. Run `twg login`."\n');
@@ -156,6 +184,12 @@ if (argv[0] === 'jira' && argv[1] === 'workitem') {
     if (opt('--summary') !== undefined) i.summary = opt('--summary');
     if (opt('--description') !== undefined) i.description = opt('--description');
     if (opt('--parent') !== undefined) i.parent = opt('--parent');
+    if (opt('--add-fix-versions') !== undefined) {
+      const name = opt('--add-fix-versions');
+      const offered = state.noFixVersions ? [] : (state.versions || []).map((v) => v.name);
+      if (!offered.includes(name)) out({ ok: false, error: { code: 'TWG_COMMAND_INPUT_VALIDATION_ERROR', message: `Fix version "${name}" is not available. Available values: ${offered.join(', ') || 'none'}`, statusCode: 400 } }, 1);
+      i.fixVersions = [...new Set([...(i.fixVersions || []), name])];
+    }
     save();
     out({ apiVersion: 'v2', command: 'jira.workitem.update', data: { success: true } });
   }

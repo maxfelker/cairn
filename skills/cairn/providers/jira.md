@@ -98,6 +98,12 @@ The code stays on the code host, such as GitHub. For a Jira item:
   the keys in the closing lines. Each item moves through the transition
   whose target status is in Jira's done category. An item with no such
   transition is reported in `notClosed`, and the merge stands.
+- **Releases:** `list-changes` reads the Jira items that the released pull
+  requests closed. An approved `publish-release` first checks that Jira has
+  not released a fix version with that tag. It then publishes the GitHub
+  release, and records a released fix version with the same name and notes
+  on the delivered items. A project offers fix versions only when Releases
+  is turned on in its features.
 
 ## Commands
 
@@ -113,6 +119,7 @@ The code stays on the code host, such as GitHub. For a Jira item:
 | `save-item --kind <kind> --file - [--parent <key> \| --id <key>]` | `twg jira workitem create` or `update`, with `--description-format markdown` | Sets the parent on create |
 | `order-children --parent <key> --ids <key,key>` | nothing | See Order |
 | `link-change --id <key> --url <url> --kind <branch\|pr> --title <title>` | `twg jira workitem link branch` or `link pr` | A remote link, keyed by the URL, so linking again changes nothing |
+| `record-release --tag <tag> --file <notes> --ids <keys> [--check]` | `twg jira space versions query`, `version create`, `workitem update --add-fix-versions`, `version update --released` | Reuses an unreleased version with the same name. An item fails when the project does not offer fix versions |
 | `close-items --ids <key,key>` | `twg jira workitem get`, `transitions query`, `transition` | Skips an item already done |
 | `comment --on <key> --file - [--key <k>]` | `twg jira workitem comment create`, `property get` and `set` | See Bodies and comments |
 

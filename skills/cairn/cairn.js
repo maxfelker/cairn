@@ -7,6 +7,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { ROLES, COMMANDS, SETUP_FILE, run, fail, flags, cli, readSetup } = require('./providers/lib.js');
 
@@ -82,6 +83,41 @@ function dispatch(name, args, opts = {}) {
   return failed ? { ...failed, tracker, codeHost } : { ok: true, tracker, codeHost };
 }
 
+// One approved release goes to both tools. The tracker is checked first,
+// so a version it already released stops the release before anything is
+// published. A failure to record it in the tracker is reported, and never
+// undoes the published release.
+function publishBoth(a, args, value) {
+  const tag = value('--tag');
+  const check = a.tracker.commands['record-release'](['--tag', tag, '--check']);
+  if (!check || !check.ok) return check;
+  // shortcut: the items come from the changes since the latest tag, so a
+  // release made with --merged-since records the default range in the tracker.
+  const listed = a.code.commands['list-changes']([]);
+  const keys = listed && listed.ok ? [...new Set(listed.changes.flatMap((c) => c.closes).filter((id) => KEY.test(id)))] : [];
+
+  // Both tools read the notes, and stdin can be read only once.
+  const file = value('--file');
+  let text;
+  try { text = fs.readFileSync(file === '-' ? 0 : file, 'utf8'); } catch { return a.code.commands['publish-release'](args); }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-notes-'));
+  const notes = path.join(dir, 'notes.md');
+  fs.writeFileSync(notes, text);
+  try {
+    const i = args.indexOf('--file');
+    const result = a.code.commands['publish-release']([...args.slice(0, i + 1), notes, ...args.slice(i + 2)]);
+    if (!result || !result.ok) return result;
+    const rec = a.tracker.commands['record-release'](['--tag', tag, '--file', notes, ...(keys.length ? ['--ids', keys.join(',')] : [])]);
+    const trackerRelease = rec && rec.ok
+      ? { recorded: rec.recorded, version: rec.version, set: rec.set, failed: rec.failed }
+      : { recorded: false, message: rec ? rec.message : 'The tracker did not answer.' };
+    if (listed && !listed.ok) trackerRelease.message = `The fix version is not set on any item, because Cairn could not read the released changes: ${listed.message}`;
+    return { ...result, trackerRelease };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // A command of one role, with what the other role adds when the tracker
 // and the code host differ.
 function joined(a, name, args) {
@@ -101,6 +137,7 @@ function joined(a, name, args) {
     const ids = [unit, ...item.children.filter((c) => c.state !== 'closed').map((c) => c.id)];
     args = [...args, '--closes', ids.join(',')];
   }
+  if (name === 'publish-release' && args.includes('--approved') && !args.includes('--draft')) return publishBoth(a, args, value);
   const result = a[roleOf(name, args)].commands[name](args);
   // Show the pushed branch and the pull request on the item. A failed link
   // is reported, and never fails the change.
@@ -126,6 +163,19 @@ function joined(a, name, args) {
   }
   if (name === 'save-change' && result && result.ok && KEY.test(unit || '')) {
     return { ...result, link: link(unit, result.change.url, 'pr', `Pull request #${result.change.id}`) };
+  }
+  // Release notes group the work by feature, and only the tracker knows the
+  // Jira items the merged changes closed. Each item is read once.
+  if (name === 'list-changes' && result && result.ok) {
+    const keys = [...new Set(result.changes.flatMap((c) => c.closes).filter((id) => KEY.test(id)))];
+    const items = [];
+    for (const key of keys) {
+      const got = a.tracker.commands['get-item'](['--id', key]);
+      if (!got || !got.ok) return got;
+      const { id, url, title, kind, state, parent } = got.item;
+      items.push({ id, url, title, kind, state, parent });
+    }
+    return { ...result, items: [...result.items, ...items] };
   }
   // A tracker that is not the code host does not know an item's changes.
   if (name === 'get-item' && result && result.ok && KEY.test(result.item.id)) {

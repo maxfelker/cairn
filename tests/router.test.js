@@ -207,3 +207,62 @@ test('with Jira as the tracker, merge-change moves the closed Jira items to done
   assert.equal(down.ok, true, 'the merge stands');
   assert.equal(down.notClosed.length, 3);
 });
+
+test('with Jira as the tracker, list-changes adds the Jira items the merged changes closed, each read once', () => {
+  const cwd = repo({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN' });
+  const read = [];
+  const jira = { name: 'jira', roles: ['tracker'], commands: {
+    'get-item': ([, id]) => { read.push(id); return { ok: true, item: { id, url: `https://octo.atlassian.net/browse/${id}`, title: `Item ${id}`, kind: id === 'KAN-1' ? 'feature' : 'task', state: 'closed', body: 'x', images: [], parent: id === 'KAN-1' ? 'KAN-9' : 'KAN-1' }, children: [], comments: [] }; },
+  } };
+  const github = { name: 'github', roles: ['tracker', 'code'], commands: {
+    'list-changes': () => ({ ok: true, changes: [{ id: '31', closes: ['KAN-2', 'KAN-1'] }, { id: '32', closes: ['KAN-3', 'KAN-1', '7'] }], items: [{ id: '7', kind: 'bug' }] }),
+  } };
+  const r = dispatch('list-changes', [], { cwd, load: (n) => (n === 'jira' ? jira : github) });
+  assert.deepEqual(read, ['KAN-2', 'KAN-1', 'KAN-3']);
+  assert.deepEqual(r.items.map((i) => i.id), ['7', 'KAN-2', 'KAN-1', 'KAN-3']);
+  assert.deepEqual(r.items[2], { id: 'KAN-1', url: 'https://octo.atlassian.net/browse/KAN-1', title: 'Item KAN-1', kind: 'feature', state: 'closed', parent: 'KAN-9' });
+});
+
+test('with Jira as the tracker, publish-release checks the fix version, publishes, then records it', () => {
+  const cwd = repo({ code: 'github:octo/repo', tracker: 'jira:octo.atlassian.net/KAN' });
+  const notesFile = path.join(cwd, '..', `notes-${process.pid}.md`);
+  fs.writeFileSync(notesFile, 'The notes.\n');
+  const calls = [];
+  const jira = { name: 'jira', roles: ['tracker'], commands: {
+    'record-release': (args) => {
+      calls.push(['record', ...args.filter((x) => !x.startsWith('/'))]);
+      if (args.includes('--check')) return { ok: true, recorded: false, exists: false };
+      calls.push(['notes', fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8')]);
+      return { ok: true, recorded: true, version: { id: '10000', name: 'v1.0.0', created: true }, set: ['KAN-1'], failed: [{ id: 'KAN-2', message: 'No fix versions.' }] };
+    },
+  } };
+  const github = { name: 'github', roles: ['tracker', 'code'], commands: {
+    'list-changes': () => ({ ok: true, changes: [{ id: '31', closes: ['KAN-1', 'KAN-2'] }, { id: '32', closes: ['KAN-1', '7'] }], items: [] }),
+    'publish-release': (args) => { calls.push(['publish', fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8')]); return { ok: true, release: { tag: 'v1.0.0' } }; },
+  } };
+  const load = (n) => (n === 'jira' ? jira : github);
+  const args = ['--tag', 'v1.0.0', '--target', 'a'.repeat(40), '--file', notesFile, '--approved'];
+  const r = dispatch('publish-release', args, { cwd, load });
+  assert.equal(r.ok, true);
+  assert.deepEqual(calls, [
+    ['record', '--tag', 'v1.0.0', '--check'],
+    ['publish', 'The notes.\n'],
+    ['record', '--tag', 'v1.0.0', '--file', '--ids', 'KAN-1,KAN-2'],
+    ['notes', 'The notes.\n'],
+  ]);
+  assert.deepEqual(r.trackerRelease, { recorded: true, version: { id: '10000', name: 'v1.0.0', created: true }, set: ['KAN-1'], failed: [{ id: 'KAN-2', message: 'No fix versions.' }] });
+
+  // A released fix version stops the release before anything is published.
+  calls.length = 0;
+  jira.commands['record-release'] = () => ({ ok: false, code: 'TAG_EXISTS', message: 'Released already.' });
+  assert.equal(dispatch('publish-release', args, { cwd, load }).code, 'TAG_EXISTS');
+  assert.deepEqual(calls, []);
+
+  // A failure to record is reported, and the published release stands.
+  let checked = false;
+  jira.commands['record-release'] = (a) => (a.includes('--check') ? (checked = true, { ok: true, exists: false }) : { ok: false, code: 'PROVIDER_ERROR', message: 'Jira is down.' });
+  const down = dispatch('publish-release', args, { cwd, load });
+  assert.equal(checked, true);
+  assert.deepEqual([down.ok, down.trackerRelease], [true, { recorded: false, message: 'Jira is down.' }]);
+  fs.rmSync(notesFile);
+});

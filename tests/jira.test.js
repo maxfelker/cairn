@@ -101,7 +101,7 @@ test('access lists every tracker action as unverified for a project the login ca
   const { out } = jiraClone().run('access');
   assert.equal(out.ok, true);
   assert.equal(out.permission, 'unverified');
-  assert.deepEqual(out.allowed, ['comment', 'create-item', 'label', 'link-child', 'close-item']);
+  assert.deepEqual(out.allowed, ['comment', 'create-item', 'label', 'link-child', 'close-item', 'record-release']);
   assert.equal(jiraClone().run('access', '--for', 'create-item').out.ok, true);
 });
 
@@ -384,4 +384,33 @@ test('close-items moves open items to done, skips done ones, and reports the res
   assert.deepEqual(out.failed.map((f) => f.id), ['KAN-6', 'KAN-99']);
   assert.match(out.failed[0].message, /no transition to a done status/);
   assert.deepEqual(c.run('close-items', '--ids', 'KAN-2').out.already, ['KAN-2'], 'a second run moves nothing twice');
+});
+
+test('record-release creates the fix version, sets it on each item, and releases it', () => {
+  const c = jiraClone({ state: { ...PLAN } });
+  assert.deepEqual(c.run('record-release', '--tag', 'v1.0.0', '--check').out, { ok: true, provider: 'jira', recorded: false, exists: false });
+  const { out } = c.run('record-release', '--tag', 'v1.0.0', '--file', draftFile('Notes.\n'), '--ids', 'KAN-2,KAN-3');
+  assert.deepEqual([out.recorded, out.version.name, out.version.created, out.set, out.failed], [true, 'v1.0.0', true, ['KAN-2', 'KAN-3'], []]);
+  const state = JSON.parse(fs.readFileSync(c.stateFile, 'utf8'));
+  const d = new Date();
+  const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  assert.deepEqual(state.versions.map((v) => [v.name, v.description, v.released, v.releaseDate]), [['v1.0.0', 'Notes.', true, local]]);
+  assert.deepEqual(state.items.find((i) => i.key === 'KAN-2').fixVersions, ['v1.0.0']);
+
+  const again = c.run('record-release', '--tag', 'v1.0.0', '--check').out;
+  assert.equal(again.code, 'TAG_EXISTS');
+});
+
+test('record-release reuses an unreleased version, and reports items that offer no fix versions', () => {
+  const state = { ...PLAN, versions: [{ id: '10000', name: 'v1.0.0', description: 'Old.', released: false }] };
+  const c = jiraClone({ state });
+  assert.equal(c.run('record-release', '--tag', 'v1.0.0', '--check').out.exists, true);
+  const reused = c.run('record-release', '--tag', 'v1.0.0', '--file', draftFile('Notes.\n'), '--ids', 'KAN-2').out;
+  assert.deepEqual([reused.version.id, reused.version.created, reused.set], ['10000', false, ['KAN-2']]);
+
+  const none = jiraClone({ state: { ...PLAN, noFixVersions: true } });
+  const out = none.run('record-release', '--tag', 'v2.0.0', '--file', draftFile('Notes.\n'), '--ids', 'KAN-2').out;
+  assert.equal(out.ok, true, 'the version is still recorded');
+  assert.deepEqual(out.failed.map((f) => f.id), ['KAN-2']);
+  assert.match(out.failed[0].message, /Turn on Releases in KAN's features/);
 });
