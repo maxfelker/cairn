@@ -1648,7 +1648,7 @@ test('start-change: a Jira key gets a plain branch that names its kind and key, 
   assert.equal(gh.run('start-change', '--for', 'KAN-1').json.code, 'NAME_NEEDED');
 });
 
-test('save-change: a Jira key starts the title, once, and GitHub closes nothing for it', () => {
+test('save-change: a Jira key starts the title once, and the description names the keys it closes', () => {
   const gh = changeRepo();
   gh.run('start-change', '--for', 'KAN-12', '--kind', 'feature', '--name', 'jira-setup');
   gh.commit('a.txt', 'a\n', 'Add a\n\nFor KAN-14.');
@@ -1656,10 +1656,10 @@ test('save-change: a Jira key starts the title, once, and GitHub closes nothing 
   const draft = gh.draft('pr.md', '# A developer can set up Jira\n\nThe body.\n');
   const { status, json } = gh.run('save-change', '--for', 'KAN-12', '--file', draft);
   assert.equal(status, 0, JSON.stringify(json));
-  assert.deepEqual([json.created, json.closes], [true, []]);
+  assert.deepEqual([json.created, json.closes], [true, ['KAN-12']]);
   const pull = gh.state().pulls[0];
   assert.equal(pull.title, 'KAN-12: A developer can set up Jira');
-  assert.equal(pull.body, 'The body.\n');
+  assert.equal(pull.body, 'The body.\n\nCloses KAN-12.\n');
   const again = gh.run('save-change', '--for', 'KAN-12', '--file', gh.draft('pr2.md', '# KAN-12: A developer can set up Jira\n\nThe body.\n')).json;
   assert.equal(again.created, false);
   assert.equal(gh.state().pulls[0].title, 'KAN-12: A developer can set up Jira');
@@ -1685,4 +1685,21 @@ test('start-change: an untracked .cairn does not count as uncommitted work', () 
   assert.equal(gh.run('start-change', '--for', '8', '--name', 'zoom').json.ok, true);
   gh.git('checkout', '-q', 'main');
   assert.equal(gh.run('start-change', '--for', 'KAN-12', '--kind', 'feature', '--name', 'jira-setup').json.ok, true);
+});
+
+test('save-change: a Jira unit closes the keys it is given, and a partial change names its unit', () => {
+  const gh = changeRepo();
+  gh.run('start-change', '--for', 'KAN-12', '--kind', 'feature', '--name', 'jira-setup');
+  gh.commit('a.txt', 'a\n', 'Add a');
+  gh.run('push-change');
+  const full = gh.run('save-change', '--for', 'KAN-12', '--closes', 'KAN-12,KAN-14,KAN-15', '--file', gh.draft('pr.md', '# Set up Jira\n\nBody.\n')).json;
+  assert.deepEqual(full.closes, ['KAN-12', 'KAN-14', 'KAN-15']);
+  assert.match(gh.state().pulls[0].body, /\n\nCloses KAN-12, KAN-14, KAN-15\.\n$/);
+
+  const partial = gh.run('save-change', '--for', 'KAN-12', '--partial', '--closes', 'KAN-14', '--file', gh.draft('pr2.md', '# Set up Jira\n\nBody.\n\nCloses KAN-12, KAN-14, KAN-15.\n')).json;
+  assert.deepEqual(partial.closes, ['KAN-14']);
+  assert.equal(gh.state().pulls[0].body, 'Body.\n\nPart of KAN-12.\n\nCloses KAN-14.\n', 'old closing lines are replaced, never doubled');
+
+  const change = gh.run('get-change', '--id', full.change.id).json;
+  assert.deepEqual(change.change.closes, ['KAN-14']);
 });

@@ -93,6 +93,14 @@ function joined(a, name, args) {
     if (!item || !item.ok) return item;
     args = item.item.kind ? [...args, '--kind', item.item.kind] : args;
   }
+  // A full change for a Jira item closes the item and its open children,
+  // which only the tracker knows.
+  if (name === 'save-change' && KEY.test(unit || '') && !args.includes('--partial') && value('--closes') === undefined) {
+    const item = a.tracker.commands['get-item'](['--id', unit]);
+    if (!item || !item.ok) return item;
+    const ids = [unit, ...item.children.filter((c) => c.state !== 'closed').map((c) => c.id)];
+    args = [...args, '--closes', ids.join(',')];
+  }
   const result = a[roleOf(name, args)].commands[name](args);
   // Show the pushed branch and the pull request on the item. A failed link
   // is reported, and never fails the change.
@@ -100,6 +108,18 @@ function joined(a, name, args) {
     const r = a.tracker.commands['link-change'](['--id', key, '--url', url, '--kind', kind, '--title', title]);
     return r && r.ok ? { linked: true } : { linked: false, message: r ? r.message : 'The tracker could not link it.' };
   };
+  // After a merge, move the Jira items the change closes to done. A failed
+  // move is reported, and never undoes or fails the merge. Running it again
+  // on a merged change finishes an interrupted run.
+  if (name === 'merge-change' && result && result.ok) {
+    const change = a.code.commands['get-change'](['--id', value('--id')]);
+    const keys = change && change.ok ? change.change.closes.filter((id) => KEY.test(id)) : [];
+    if (!change || !change.ok) return { ...result, closed: [], notClosed: [{ id: null, message: `Cairn could not read what the change closes: ${change ? change.message : 'no result'}` }] };
+    if (!keys.length) return result;
+    const moved = a.tracker.commands['close-items'](['--ids', keys.join(',')]);
+    if (!moved || !moved.ok) return { ...result, closed: [], notClosed: keys.map((id) => ({ id, message: moved ? moved.message : 'The tracker did not answer.' })) };
+    return { ...result, closed: [...moved.closed, ...moved.already], notClosed: moved.failed };
+  }
   if (name === 'push-change' && result && result.ok) {
     const key = (BRANCH_KEY.exec(result.branch) || [])[1];
     if (key) return { ...result, link: link(key, result.url, 'branch', result.branch) };

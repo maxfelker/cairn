@@ -42,6 +42,7 @@ passes.
 | `merge-change --id <change> --approved` | Merge a change the developer approved. Refuses to run without `--approved`, never bypasses the provider's rules, and keeps the branch. Merging a merged change again does nothing | `change` (`id`, `url`), `merged` (false when it was already merged), `method`, `commit` |
 | `list-changes [--merged-since <tag>]` | What would a release contain, and is `main` ready to tag? Reads only | `since` (`tag`, `commit`, `at`, `release`: the release's URL or null; null when there is no version tag yet), `tags` (`local` and `remote`, each `tag` and `commit` or null, and `match`), `main` (`local`, `remote`, `match`, and `checks` as in `get-change`), `changes` (merged into `main` after the tag, oldest first, each `id`, `url`, `title`, `labels`, `merged`, `closes`), `items` (the items those changes closed, each `id`, `url`, `title`, `kind`, `state`, `parent`), `drafts` (the draft releases, oldest first, each `tag`, `url`, `target`, `created`) |
 | `link-change --id <id> --url <url> --kind <branch\|pr> --title <title>` | Show a branch or a change on the item, in a tracker that is not the code host. Linking the same URL again changes nothing | `linked` (false when the tracker links changes by itself) |
+| `close-items --ids <id,id,…>` | Move these items to done, in a tracker that is not the code host, after their change merged. Running it again moves nothing twice | `closed`, `already` (the ids already done), `failed` (each `id` and `message`) |
 | `find-changes --for <ref>` | Which changes deliver an item from another tracker, such as the Jira key `KAN-12`? Reads only. A change counts when its title starts with `<ref>:`, or its branch names `-<ref>/` | `changes` (`id`, `url`, `state`: `merged`, `open`, or `closed`), newest first |
 | `publish-release --tag <tag> --target <commit> --file <notes\|-> --approved [--draft]` | Tag `main` and publish its release, with the developer's approval. With `--draft`, nothing is tagged until the draft is published. Publishing a tag that already has its release does nothing | `release` (`tag`, `url`, `draft`), `created`, and `checks` when it created one |
 
@@ -69,7 +70,7 @@ commands and `comment`, which posts on a work item or on a change.
 
 | Role | Commands | Actions |
 |---|---|---|
-| `tracker` | `target`, `auth`, `access`, `check`, `comment`, `find-item`, `get-item`, `list-items`, `order-children`, `save-item`, `link-change` | `comment`, `create-item`, `label`, `link-child` |
+| `tracker` | `target`, `auth`, `access`, `check`, `comment`, `find-item`, `get-item`, `list-items`, `order-children`, `save-item`, `link-change`, `close-items` | `comment`, `create-item`, `label`, `link-child`, `close-item` |
 | `code` | `target`, `auth`, `access`, `check`, `comment`, `start-change`, `push-change`, `save-change`, `get-change`, `get-image`, `reply`, `merge-change`, `list-changes`, `publish-release`, `find-changes` | `comment`, `push`, `propose-change`, `merge`, `release` |
 
 Only a tracker maps the kinds.
@@ -247,6 +248,7 @@ Actions are the provider-neutral names for the changes Cairn makes.
 | `create-item` | Create a work item (an epic, feature, or task). |
 | `label` | Label or classify a work item. |
 | `link-child` | Link a work item as a child of another. |
+| `close-item` | Move a work item to done, after the change that delivers it merges. |
 | `push` | Push a branch. |
 | `propose-change` | Open a change for review, such as a pull request. |
 | `merge` | Merge a change into `main`. |
