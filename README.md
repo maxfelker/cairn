@@ -116,10 +116,10 @@ Verify a Claude Code installation in the host:
 /plugin list cairn
 ```
 
-Verify a Copilot installation:
+Verify a Copilot installation the same way, by listing the plugins:
 
 ```bash
-copilot skill list --json
+copilot plugin list
 ```
 
 ## How to use Cairn
@@ -179,18 +179,6 @@ The installed skill resolves its scripts from Copilot's discovered `cairn`
 skill path. It does not require a `CLAUDE_SKILL_DIR` environment variable.
 Quoted paths keep installed locations with spaces working.
 
-You can optionally verify a model-backed prompt with:
-
-```bash
-copilot -p "is Cairn set up?" --allow-tool 'shell(node:*)'
-```
-
-With a Jira `.cairn`, the answer reports both sources: Jira for the tickets
-and GitHub for the code. This consumes a premium request and requires
-access to the Copilot API. Use
-`copilot plugin list --json` and `copilot skill list --json` for deterministic
-installation and discovery checks instead.
-
 ## Manage the plugin
 
 | Action | Command |
@@ -220,7 +208,7 @@ copilot plugin uninstall cairn@cairn
 copilot plugin marketplace remove cairn --force
 ```
 
-Copilot 1.0.117 removes a copied GitHub marketplace installation. A local
+Copilot 1.0.117 and later remove a copied GitHub marketplace installation. A local
 marketplace installation has source `live`, so uninstall disables the plugin
 and may leave its entry visible in `copilot plugin list --json`; it never
 deletes the external checkout. In either case, start a fresh discovery check:
