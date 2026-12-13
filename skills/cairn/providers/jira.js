@@ -645,7 +645,9 @@ function recordRelease({ exec = run, cwd, tag, file, ids = [], check = false } =
       failed.push({ id, message });
     }
   }
-  const today = new Date().toISOString().slice(0, 10);
+  // The developer's own date, as Jira shows release dates without a time.
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const rel = twg(ctx, t.site, ['jira', 'space', 'version', 'update', '--id', String(version.id), '--released', 'true', '--release-date', today]);
   if (!rel.ok) return twgFailed(rel, t, `marking the fix version ${tag} as released`);
   return { ok: true, provider: PROVIDER, recorded: true, version: { id: String(version.id), name: tag, created: !found.version }, set, failed };

@@ -129,7 +129,15 @@ test('a developer can plan a Jira epic down to its tasks', { skip, timeout: 3000
   assert.equal(rec.ok, true, JSON.stringify(rec));
   versions.push(rec.version.id);
   assert.equal(rec.version.created, true);
+  // A project without Releases turned on offers no fix versions: then each
+  // item says so. Set CAIRN_JIRA_RELEASES=1 when the project has them on.
+  if (process.env.CAIRN_JIRA_RELEASES === '1') assert.deepEqual([rec.set, rec.failed], [[feature.item.id, first.item.id], []], JSON.stringify(rec));
   assert.equal(rec.set.length + rec.failed.length, 2);
   for (const f of rec.failed) assert.match(f.message, /Turn on Releases/);
+  for (const id of rec.set) {
+    const got = spawnSync('twg', ['jira', 'workitem', 'get', id, '--fields', 'fixVersions', '-o', 'json', '--output-summary', 'none', '--site', site], { env: { ...process.env, TWG_AGENT_DEFAULTS: '1' }, encoding: 'utf8' });
+    const item = [].concat(JSON.parse(got.stdout).data)[0];
+    assert.deepEqual((item.fixVersions || []).map((v) => v.name), [tag]);
+  }
   assert.equal(cairn('record-release', '--tag', tag, '--check').code, 'TAG_EXISTS');
 });

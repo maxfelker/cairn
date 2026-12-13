@@ -392,7 +392,9 @@ test('record-release creates the fix version, sets it on each item, and releases
   const { out } = c.run('record-release', '--tag', 'v1.0.0', '--file', draftFile('Notes.\n'), '--ids', 'KAN-2,KAN-3');
   assert.deepEqual([out.recorded, out.version.name, out.version.created, out.set, out.failed], [true, 'v1.0.0', true, ['KAN-2', 'KAN-3'], []]);
   const state = JSON.parse(fs.readFileSync(c.stateFile, 'utf8'));
-  assert.deepEqual(state.versions.map((v) => [v.name, v.description, v.released, v.releaseDate.length]), [['v1.0.0', 'Notes.', true, 10]]);
+  const d = new Date();
+  const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  assert.deepEqual(state.versions.map((v) => [v.name, v.description, v.released, v.releaseDate]), [['v1.0.0', 'Notes.', true, local]]);
   assert.deepEqual(state.items.find((i) => i.key === 'KAN-2').fixVersions, ['v1.0.0']);
 
   const again = c.run('record-release', '--tag', 'v1.0.0', '--check').out;
